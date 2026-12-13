@@ -14,6 +14,14 @@ A small, standalone Windows tool that keeps the [StarStrings](https://github.com
 - [RSI Terms of Service](https://robertsspaceindustries.com/en/tos)
 - [Translation & Fan Localization Statement](https://support.robertsspaceindustries.com/hc/en-us/articles/360006895793-Star-Citizen-Fankit-and-Fandom-FAQ#h_01JNKSPM7MRSB1WNBW6FGD2H98)
 
+## Download and use
+
+1. Download `starstrings-updater.exe` (or the `.zip`) from the [latest release](https://github.com/HellfireXD/starstrings-updater/releases/latest). Each file has a matching `.sha256` you can check it against.
+2. Put the exe anywhere and run it. Use it instead of starting the RSI Launcher directly: it updates StarStrings first, then opens the launcher for you.
+3. The first time, it may ask for your Star Citizen folder and whether it may set `g_language = english` in `USER.cfg`.
+
+Requires Windows 10 (version 1607) or newer. Nothing needs installing. It uses the `curl.exe` and `tar.exe` that come with Windows. The exe is not code-signed, so Windows SmartScreen may warn the first time you run it.
+
 ## Credits
 
 All of the localization work is **[MrKraken](https://github.com/MrKraken)**'s. This updater only downloads and installs the releases of **[MrKraken/StarStrings](https://github.com/MrKraken/StarStrings)** and ships none of its content. Thank you, MrKraken, for all your hard work on StarStrings and for keeping it going for the community.
@@ -85,15 +93,29 @@ Per-environment values live under `Environments\LIVE`, `Environments\PTU` and `E
 
 To reset everything, delete the registry key. To be asked about `USER.cfg` again, delete just the `manage_user_cfg` value. Settings from v0.1 (a single LIVE install) are migrated automatically.
 
+**PTU and EPTU:** the updater looks for `StarStrings-PTU.zip` and `StarStrings-EPTU.zip` in the latest StarStrings release. If a release doesn't include one, that environment is skipped with a message. Check that StarStrings supports the build you are enabling it for.
+
 ## Building
 
 Requires a Rust toolchain with the MSVC target on Windows. There are no crate dependencies; the app uses only `std`, Win32 FFI, and the `curl.exe` and `tar.exe` that ship with Windows.
 
 ```
 cargo build --release
+cargo test
 ```
 
-The executable is `target\release\starstrings-updater.exe`.
+The executable is `target\release\starstrings-updater.exe`. `build.rs` embeds the icon, version information and application manifest (visual styles, DPI awareness) into it using only `std`, so no resource compiler is needed.
+
+## Releases
+
+GitHub Actions builds and tests every push and pull request (with warnings treated as errors). Pushing a tag that starts with `v` builds a release package and attaches it to that tag's GitHub release:
+
+```
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The version shown in the exe's Properties comes from `Cargo.toml`, so bump it before tagging.
 
 ## License
 
