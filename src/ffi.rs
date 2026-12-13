@@ -73,8 +73,21 @@ pub struct BrowseInfoW {
     pub image: i32,
 }
 
+#[repr(C)]
+pub struct SystemTime {
+    pub year: u16,
+    pub month: u16,
+    pub day_of_week: u16,
+    pub day: u16,
+    pub hour: u16,
+    pub minute: u16,
+    pub second: u16,
+    pub millis: u16,
+}
+
 #[link(name = "kernel32")]
 extern "system" {
+    pub fn GetLocalTime(st: *mut SystemTime);
     pub fn GetModuleHandleW(name: *const u16) -> Hinst;
     pub fn LoadLibraryW(name: *const u16) -> *mut c_void;
     pub fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;

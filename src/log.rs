@@ -45,6 +45,15 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + (m <= 2) as i64, m, d)
 }
 
+/// Today's date in the user's local time zone as `YYYYMMDD`.
+pub fn local_date_compact() -> String {
+    let mut st = crate::ffi::SystemTime { year: 0, month: 0, day_of_week: 0, day: 0, hour: 0, minute: 0, second: 0, millis: 0 };
+    unsafe {
+        crate::ffi::GetLocalTime(&mut st);
+    }
+    format!("{:04}{:02}{:02}", st.year, st.month, st.day)
+}
+
 pub fn format_date(secs: i64) -> String {
     let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
     format!("{y:04}-{m:02}-{d:02}")

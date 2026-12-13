@@ -61,6 +61,11 @@ pub fn apply_language_setting(data: &[u8]) -> Option<Vec<u8>> {
     changed.then_some(out)
 }
 
+/// `user.backup-YYYYMMDD.cfg` (local date) next to USER.cfg.
+fn backup_path(live: &Path) -> std::path::PathBuf {
+    live.join(format!("user.backup-{}.cfg", crate::log::local_date_compact()))
+}
+
 /// Make sure USER.cfg sets `g_language = english`, touching nothing else.
 pub fn manage_user_cfg(live: &Path) -> Result<(), String> {
     let target = live.join("USER.cfg");
@@ -73,8 +78,10 @@ pub fn manage_user_cfg(live: &Path) -> Result<(), String> {
         return Ok(());
     };
     // Keep a copy of the file exactly as it was, so the change can always be undone.
-    if !data.is_empty() {
-        fs::write(live.join("USER.cfg.bak"), &data).map_err(|e| io_err("back up USER.cfg", &e))?;
+    // One backup per day: if today's already exists it holds the earliest state, so keep it.
+    let backup = backup_path(live);
+    if !data.is_empty() && !backup.exists() {
+        fs::write(&backup, &data).map_err(|e| io_err("back up USER.cfg", &e))?;
     }
     fs::write(&target, &new).map_err(|e| io_err("write USER.cfg", &e))?;
     // Read it back; if it isn't exactly what we meant to write, restore the original.
@@ -103,7 +110,10 @@ mod tests {
 
         let after = fs::read_to_string(dir.join("USER.cfg")).unwrap();
         assert_eq!(after, format!("{original}g_language = english\r\n"));
-        assert_eq!(fs::read_to_string(dir.join("USER.cfg.bak")).unwrap(), original);
+        let backup = backup_path(&dir);
+        let name = backup.file_name().unwrap().to_string_lossy().to_string();
+        assert!(name.starts_with("user.backup-") && name.ends_with(".cfg") && name.len() == "user.backup-YYYYMMDD.cfg".len(), "{name}");
+        assert_eq!(fs::read_to_string(&backup).unwrap(), original);
         // already english: no rewrite, no change
         manage_user_cfg(&dir).unwrap();
         assert_eq!(fs::read_to_string(dir.join("USER.cfg")).unwrap(), after);
