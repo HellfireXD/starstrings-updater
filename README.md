@@ -20,6 +20,8 @@ All of the localization work is **[MrKraken](https://github.com/MrKraken)**'s. T
 
 Please direct feedback about the translation itself to the StarStrings repository, not here.
 
+The logo and application icon were generated with Google Gemini's Nano Banana 3 image model.
+
 ## What it does
 
 1. Finds your Star Citizen `LIVE` folder (saved setting, then a scan of drives `C:` to `Z:`, then a folder picker).
