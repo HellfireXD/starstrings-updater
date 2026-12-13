@@ -16,7 +16,7 @@ A small, standalone Windows tool that keeps the [StarStrings](https://github.com
 
 ## Download and use
 
-1. Download `starstrings-updater.exe` (or the `.zip`) from the [latest release](https://github.com/HellfireXD/starstrings-updater/releases/latest). Each file has a matching `.sha256` you can check it against.
+1. Download `starstrings-updater.exe` (or the `.zip`) from the [latest release](https://github.com/HellfireXD/starstrings-updater/releases/latest). Each file has a matching `.sha256` you can check it against. From v0.2.3 onward, releases also carry a signed [build attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) proving the file was built by this repository's workflow; check it with `gh attestation verify starstrings-updater.exe --repo HellfireXD/starstrings-updater`. The exe itself is not code-signed, so Windows SmartScreen may warn on first run.
 2. Put the exe anywhere and run it. Use it instead of starting the RSI Launcher directly: it updates StarStrings first, then opens the launcher for you.
 3. The first time, it may ask for your Star Citizen folder and whether it may set `g_language = english` in `USER.cfg`.
 

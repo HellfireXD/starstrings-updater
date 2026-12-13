@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write       # for artifact attestations
+  attestations: write
 
 env:
   RUSTFLAGS: -D warnings
@@ -38,6 +40,13 @@ jobs:
             "$hash *$(Split-Path $f -Leaf)" | Set-Content -NoNewline "$f.sha256"
           }
           Get-ChildItem out | Select-Object Name, Length
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            out/starstrings-updater.exe
+            out/starstrings-updater-*.zip
 
       - name: Publish release
         shell: pwsh
