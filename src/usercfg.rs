@@ -69,15 +69,46 @@ pub fn manage_user_cfg(live: &Path) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(io_err("read USER.cfg", &e)),
     };
-    match apply_language_setting(&data) {
-        Some(new) => fs::write(&target, new).map_err(|e| io_err("write USER.cfg", &e)),
-        None => Ok(()),
+    let Some(new) = apply_language_setting(&data) else {
+        return Ok(());
+    };
+    // Keep a copy of the file exactly as it was, so the change can always be undone.
+    if !data.is_empty() {
+        fs::write(live.join("USER.cfg.bak"), &data).map_err(|e| io_err("back up USER.cfg", &e))?;
     }
+    fs::write(&target, &new).map_err(|e| io_err("write USER.cfg", &e))?;
+    // Read it back; if it isn't exactly what we meant to write, restore the original.
+    if fs::read(&target).ok().as_deref() != Some(new.as_slice()) {
+        let _ = fs::write(&target, &data);
+        return Err("USER.cfg did not save correctly - the original was restored".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_file_is_preserved_and_backed_up() {
+        let dir = std::env::temp_dir().join(format!("ss-usercfg-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut original = String::new();
+        for i in 0..300 {
+            original.push_str(&format!("; comment {i}\r\nsetting_{i} = {i}\r\n\r\n"));
+        }
+        fs::write(dir.join("USER.cfg"), &original).unwrap();
+
+        manage_user_cfg(&dir).unwrap();
+
+        let after = fs::read_to_string(dir.join("USER.cfg")).unwrap();
+        assert_eq!(after, format!("{original}g_language = english\r\n"));
+        assert_eq!(fs::read_to_string(dir.join("USER.cfg.bak")).unwrap(), original);
+        // already english: no rewrite, no change
+        manage_user_cfg(&dir).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("USER.cfg")).unwrap(), after);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn user_cfg_only_touches_language_line() {
