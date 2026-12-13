@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" width="256" alt="StarStrings Updater logo">
+</p>
+
 # StarStrings Updater
 
 A small, standalone Windows tool that keeps the [StarStrings](https://github.com/MrKraken/StarStrings) Star Citizen localization mod up to date and then launches the RSI Launcher.

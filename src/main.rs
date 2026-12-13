@@ -116,6 +116,7 @@ extern "system" {
     fn GetSystemMetrics(index: i32) -> i32;
     fn AdjustWindowRectEx(rect: *mut Rect, style: u32, menu: i32, ex_style: u32) -> i32;
     fn LoadCursorW(inst: Hinst, name: *const u16) -> *mut c_void;
+    fn LoadImageW(inst: Hinst, name: *const u16, ty: u32, cx: i32, cy: i32, flags: u32) -> *mut c_void;
     fn IsDialogMessageW(hwnd: Hwnd, msg: *const Msg) -> i32;
     fn SetForegroundWindow(hwnd: Hwnd) -> i32;
 }
@@ -221,6 +222,15 @@ extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize
     }
 }
 
+/// Load the embedded application icon (resource id 1) at the system's big or
+/// small icon size. Returns null if the resource is missing.
+fn load_app_icon(inst: Hinst, small: bool) -> *mut c_void {
+    unsafe {
+        let (cx, cy) = if small { (49, 50) } else { (11, 12) }; // SM_CXSMICON/SM_CYSMICON, SM_CXICON/SM_CYICON
+        LoadImageW(inst, 1usize as *const u16, 1, GetSystemMetrics(cx), GetSystemMetrics(cy), 0) // IMAGE_ICON
+    }
+}
+
 extern "system" fn prompt_proc(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
     unsafe {
         match msg {
@@ -265,12 +275,12 @@ fn ask_user_cfg() -> (bool, bool) {
             cb_cls_extra: 0,
             cb_wnd_extra: 0,
             instance: inst,
-            icon: null_mut(),
+            icon: load_app_icon(inst, false),
             cursor: LoadCursorW(null_mut(), 32512 as *const u16),
             background: 16usize as *mut c_void,
             menu_name: null(),
             class_name: class.as_ptr(),
-            icon_sm: null_mut(),
+            icon_sm: load_app_icon(inst, true),
         };
         RegisterClassExW(&wc);
 
@@ -1240,12 +1250,12 @@ fn main() {
             cb_cls_extra: 0,
             cb_wnd_extra: 0,
             instance: inst,
-            icon: null_mut(),
+            icon: load_app_icon(inst, false),
             cursor: LoadCursorW(null_mut(), 32512 as *const u16), // IDC_ARROW
             background: 16usize as *mut c_void,                    // COLOR_BTNFACE + 1
             menu_name: null(),
             class_name: class.as_ptr(),
-            icon_sm: null_mut(),
+            icon_sm: load_app_icon(inst, true),
         };
         if RegisterClassExW(&wc) == 0 {
             return;
