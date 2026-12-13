@@ -51,7 +51,7 @@ This project uses AI tools, and says so openly.
 
 1. For each enabled environment (**LIVE** by default; **PTU** and **EPTU** are opt-in), finds the Star Citizen folder: saved setting, then sibling environment folders, then a scan of drives `C:` to `Z:`, then (for LIVE) a folder picker.
 2. Asks GitHub for the latest StarStrings release and shows which release it is.
-3. For each environment where a new release is available, downloads that environment's package (`StarStrings-LIVE.zip`, `StarStrings-PTU.zip`, ...), verifies its SHA-256 against the digest GitHub publishes, extracts it and copies `Data` into the environment folder.
+3. For each environment where a new release is available, installs the release's `StarStrings-LIVE.zip` package. StarStrings publishes just this one package, so PTU and EPTU get the same files as LIVE. It is downloaded once per run, its SHA-256 is checked against the digest GitHub publishes, and `Data` is copied into each environment's folder.
 4. If you agree, creates or updates `USER.cfg` so it contains `g_language = english`. The updater asks the first time, with a **Remember this choice** checkbox. It only ever touches the `g_language` line: it appends `g_language = english` if there isn't one, or changes just that line if it's set to another language. The rest of an existing `USER.cfg` (your other settings, comments, line endings) is left byte-for-byte as it was, and the file is only written if something actually needs to change. A missing `USER.cfg` is created containing just that one line.
 5. Launches the RSI Launcher (can be turned off).
 
@@ -77,7 +77,7 @@ Settings are stored in the Windows registry under `HKEY_CURRENT_USER\Software\St
 |---|---|---|
 | `repo_owner` | `MrKraken` | GitHub owner |
 | `repo_name` | `StarStrings` | GitHub repository |
-| `asset_name` | `StarStrings-LIVE.zip` | LIVE package name; `LIVE` is replaced by `PTU` / `EPTU` for those environments |
+| `asset_name` | `StarStrings-LIVE.zip` | Release package installed into every enabled environment |
 | `rsi_launcher_exe` | `C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe` | Launcher to start |
 | `manage_user_cfg` | *(not set - you are asked)* | Manage `USER.cfg` (DWORD, `1` or `0`); written when you tick "Remember this choice" |
 | `launch_after_run` | `1` | Start the launcher when done (DWORD) |
@@ -93,7 +93,7 @@ Per-environment values live under `Environments\LIVE`, `Environments\PTU` and `E
 
 To reset everything, delete the registry key. To be asked about `USER.cfg` again, delete just the `manage_user_cfg` value. Settings from v0.1 (a single LIVE install) are migrated automatically.
 
-**PTU and EPTU:** the updater looks for `StarStrings-PTU.zip` and `StarStrings-EPTU.zip` in the latest StarStrings release. If a release doesn't include one, that environment is skipped with a message. Check that StarStrings supports the build you are enabling it for.
+**PTU and EPTU:** these are optional. They install the same `StarStrings-LIVE.zip` package as LIVE, so the strings come from the LIVE build and may not match a newer PTU or EPTU build exactly. Only enable them if you want the LIVE translation there.
 
 ## Building
 

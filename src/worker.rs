@@ -88,7 +88,8 @@ fn install(
     dir: &Path,
     rel_name: &str,
     asset: &Asset,
-    tmp: &Path,
+    shared: &Path, // holds the downloaded package, shared by all environments in this run
+    tmp: &Path,    // this environment's scratch folder
     manage: bool,
     lo: i32,
     hi: i32,
@@ -96,15 +97,19 @@ fn install(
     let at = |pct: i32| lo + (hi - lo) * pct / 100;
     let name = env.name;
     fs::create_dir_all(tmp).map_err(|e| io_err("create temp folder", &e))?;
-    let zip = tmp.join(&asset.name);
+    let zip = shared.join(&asset.name);
 
-    let label = format!("Downloading {name} update...");
-    set_status(ui, &label, at(0));
-    github::download(ui, &label, &asset.url, &zip, asset.size, at(0), at(55))?;
+    // The same package serves every environment, so download it only once.
+    if !zip.is_file() {
+        let label = format!("Downloading StarStrings update ({name})...");
+        set_status(ui, &label, at(0));
+        github::download(ui, &label, &asset.url, &zip, asset.size, at(0), at(55))?;
+    }
 
     set_status(ui, &format!("Verifying {name} download (SHA256)..."), at(60));
     let actual = sha256_file(&zip)?;
     if !asset.digest.is_empty() && !actual.eq_ignore_ascii_case(&asset.digest) {
+        let _ = fs::remove_file(&zip);
         return Err("SHA256 mismatch - download rejected".into());
     }
 
@@ -151,7 +156,8 @@ fn process_env(
     lo: i32,
     hi: i32,
 ) -> Outcome {
-    let want = root.str_or("asset_name", "StarStrings-LIVE.zip").replace("LIVE", env.name);
+    // StarStrings publishes a single package; every environment installs it.
+    let want = root.str_or("asset_name", "StarStrings-LIVE.zip");
     let Some(asset) = rel.assets.iter().find(|a| a.name.eq_ignore_ascii_case(&want)) else {
         return Outcome::Failed(format!("release {} has no {want} package", rel.name));
     };
@@ -165,7 +171,7 @@ fn process_env(
         return Outcome::UpToDate;
     }
     let tmp = tmp_base.join(env.name);
-    let result = install(ui, env, dir, &rel.name, asset, &tmp, manage, lo, hi);
+    let result = install(ui, env, dir, &rel.name, asset, tmp_base, &tmp, manage, lo, hi);
     let _ = fs::remove_dir_all(&tmp);
     match result {
         Ok(()) => Outcome::Updated,
