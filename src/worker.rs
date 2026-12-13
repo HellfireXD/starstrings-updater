@@ -10,7 +10,7 @@ use crate::log::{log, unix_now};
 use crate::prompt::decide_user_cfg;
 use crate::sha256::sha256_file;
 use crate::ui::{set_status, Ui};
-use crate::usercfg::manage_user_cfg;
+use crate::usercfg::{self, manage_user_cfg};
 use crate::util::{io_err, short_err};
 use std::fs;
 use std::os::windows::process::CommandExt;
@@ -132,7 +132,7 @@ fn install(
     let mut files = Vec::new();
     copy_tree(&root.join("Data"), &dir.join("Data"), "Data", &mut files)?;
     if let Some(keep) = manage {
-        manage_user_cfg(dir, keep)?;
+        manage_user_cfg(dir, usercfg::archive_dir(env.name).as_deref(), keep)?;
     }
 
     env.cfg.set_str("installed_release", rel_name);
@@ -163,7 +163,7 @@ fn process_env(
     };
     if is_up_to_date(env, dir, asset) {
         if let Some(keep) = manage {
-            if let Err(e) = manage_user_cfg(dir, keep) {
+            if let Err(e) = manage_user_cfg(dir, usercfg::archive_dir(env.name).as_deref(), keep) {
                 return Outcome::Failed(e);
             }
         }

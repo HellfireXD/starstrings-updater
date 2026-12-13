@@ -224,7 +224,7 @@ pub fn run() -> bool {
         SendMessageW(usercfg, BM_SETCHECK, usercfg_state, 0);
     }
 
-    ctl(hwnd, "STATIC", "Keep up to this many USER.cfg backups (older ones are deleted):", SS_NOPREFIX, 20, 446, 400, 22, 11, FONT_UI);
+    ctl(hwnd, "STATIC", "USER.cfg backups to keep (older ones are archived):", SS_NOPREFIX, 20, 446, 400, 22, 11, FONT_UI);
     let edit = ctl(
         hwnd, "EDIT", &root.max_backups().to_string(),
         WS_TABSTOP | WS_BORDER | ES_NUMBER | ES_CENTER | ES_AUTOHSCROLL, 430, 443, 52, 26, ID_EDIT_BACKUPS, FONT_UI,

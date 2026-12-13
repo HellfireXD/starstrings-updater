@@ -7,7 +7,7 @@ pub const ROOT: &str = "Software\\StarStringsUpdater";
 pub const DEFAULT_LAUNCHER: &str =
     "C:\\Program Files\\Roberts Space Industries\\RSI Launcher\\RSI Launcher.exe";
 
-pub const DEFAULT_MAX_BACKUPS: u32 = 3;
+pub const DEFAULT_MAX_BACKUPS: u32 = 6;
 pub const MAX_BACKUPS_LIMIT: u32 = 99;
 
 const REG_SZ: u32 = 1;
@@ -147,7 +147,7 @@ impl Config {
         }
     }
 
-    /// How many `user.backup-*.cfg` files to keep (1..=99, default 3).
+    /// How many `user.backup-*.cfg` files to keep (1..=99, default 6).
     pub fn max_backups(&self) -> usize {
         self.dword_or("max_user_cfg_backups", DEFAULT_MAX_BACKUPS).clamp(1, MAX_BACKUPS_LIMIT) as usize
     }
