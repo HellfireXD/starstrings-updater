@@ -20,34 +20,70 @@ All of the localization work is **[MrKraken](https://github.com/MrKraken)**'s. T
 
 Please direct feedback about the translation itself to the StarStrings repository, not here.
 
-The logo and application icon were generated with Google Gemini's Nano Banana 3 image model.
+## AI Acceptable Usage
+
+This project uses AI tools, and says so openly.
+
+**Where AI was used**
+
+- The logo and application icon were generated with Google Gemini's Nano Banana 3 image model.
+- Much of the code, and some of the documentation, was written with the help of [Claude Code](https://claude.com/claude-code) (Anthropic).
+
+**What counts as acceptable use here**
+
+- **A human is accountable.** AI-assisted changes are reviewed, built and tested by a person before they are merged. The maintainer is responsible for everything in this repository, whoever or whatever drafted it.
+- **Disclosure.** AI use is disclosed in this README, and commits made with Claude Code carry a `Co-Authored-By` line. Contributors should mention in their pull request if AI wrote a substantial part of it.
+- **No StarStrings content.** AI is never used to generate, alter or redistribute StarStrings translations. That work belongs to [MrKraken](https://github.com/MrKraken). The updater only downloads the official releases.
+- **No secrets or private data.** Credentials, tokens and personal information are never given to AI tools.
+- **No unvetted code.** Generated code must be understood by whoever submits it. Do not submit output you could not explain or maintain.
+- **Respect others' rights.** AI output must not knowingly copy code, art or text that is incompatible with this project's GPL-2.0 license or that belongs to someone else, including Cloud Imperium's assets.
+- **Art is limited to branding.** Generated images are used only for the logo and icon, not to imitate official Star Citizen artwork.
 
 ## What it does
 
-1. Finds your Star Citizen `LIVE` folder (saved setting, then a scan of drives `C:` to `Z:`, then a folder picker).
-2. Asks GitHub for the latest StarStrings release.
-3. If a new release is available, downloads `StarStrings-LIVE.zip`, verifies its SHA-256 against the digest GitHub publishes, extracts it and copies `Data` into `LIVE`.
+1. For each enabled environment (**LIVE** by default; **PTU** and **EPTU** are opt-in), finds the Star Citizen folder: saved setting, then sibling environment folders, then a scan of drives `C:` to `Z:`, then (for LIVE) a folder picker.
+2. Asks GitHub for the latest StarStrings release and shows which release it is.
+3. For each environment where a new release is available, downloads that environment's package (`StarStrings-LIVE.zip`, `StarStrings-PTU.zip`, ...), verifies its SHA-256 against the digest GitHub publishes, extracts it and copies `Data` into the environment folder.
 4. If you agree, creates or updates `USER.cfg` so it contains `g_language = english`. The updater asks the first time, with a **Remember this choice** checkbox. It only ever touches the `g_language` line: it appends `g_language = english` if there isn't one, or changes just that line if it's set to another language. The rest of an existing `USER.cfg` (your other settings, comments, line endings) is left byte-for-byte as it was, and the file is only written if something actually needs to change. A missing `USER.cfg` is created containing just that one line.
-5. Launches the RSI Launcher.
+5. Launches the RSI Launcher (can be turned off).
 
-If anything fails, it shows a short message and still launches the RSI Launcher.
+If anything fails, it shows a short message and still launches the RSI Launcher. Problems it can recognise get a plain explanation: GitHub rate limit, no internet connection, or files locked by the game or launcher. A log of the last run is written to `%LOCALAPPDATA%\StarStringsUpdater\last-run.log`.
 
-## Settings
+The windows follow your Windows light/dark setting and are DPI aware.
 
-Settings are stored in the Windows registry under `HKEY_CURRENT_USER\Software\StarStringsUpdater` and are created with defaults on first run:
+## Settings window
+
+Hold **Shift** while starting the updater to open the settings window instead of running straight away. Changes are saved as you make them. For each of LIVE, PTU and EPTU it shows the folder and what is installed, and offers:
+
+- **Browse...** to choose the folder yourself.
+- **Enable / Disable.** Disable turns the localization off for that environment: the installed files are renamed to `*.disabled` so the game uses its stock strings, and the updater skips it. Enable puts them back.
+- **Uninstall** deletes the files the updater installed (and any folders it leaves empty) and stops updating that environment. Your `USER.cfg` is never changed by this.
+
+It also has the **Launch the RSI Launcher after updating** option (turn it off for update-only runs) and the `USER.cfg` option. **Update & Launch** runs the updater straight away.
+
+## Settings (registry)
+
+Settings are stored in the Windows registry under `HKEY_CURRENT_USER\Software\StarStringsUpdater` and are created with defaults on first run. General values:
 
 | Value | Default | Purpose |
 |---|---|---|
 | `repo_owner` | `MrKraken` | GitHub owner |
 | `repo_name` | `StarStrings` | GitHub repository |
-| `asset_name` | `StarStrings-LIVE.zip` | Release asset to install |
-| `sc_live_dir` | *(auto-detected)* | Star Citizen `LIVE` folder |
+| `asset_name` | `StarStrings-LIVE.zip` | LIVE package name; `LIVE` is replaced by `PTU` / `EPTU` for those environments |
 | `rsi_launcher_exe` | `C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe` | Launcher to start |
 | `manage_user_cfg` | *(not set - you are asked)* | Manage `USER.cfg` (DWORD, `1` or `0`); written when you tick "Remember this choice" |
 | `launch_after_run` | `1` | Start the launcher when done (DWORD) |
-| `installed_release`, `installed_sha256`, `installed_uploaded_at`, `installed_on_unix` | empty | Version tracking |
+| `theme` | `auto` | `auto` (follow Windows), `light` or `dark` |
 
-To reset everything, delete that registry key. To be asked about `USER.cfg` again, delete just the `manage_user_cfg` value.
+Per-environment values live under `Environments\LIVE`, `Environments\PTU` and `Environments\EPTU`:
+
+| Value | Default | Purpose |
+|---|---|---|
+| `enabled` | `1` for LIVE, `0` for PTU/EPTU | Update this environment (DWORD) |
+| `path` | *(auto-detected)* | The environment's folder |
+| `installed_release`, `installed_sha256`, `installed_uploaded_at`, `installed_on_unix`, `installed_files` | empty | Version tracking and the list of installed files |
+
+To reset everything, delete the registry key. To be asked about `USER.cfg` again, delete just the `manage_user_cfg` value. Settings from v0.1 (a single LIVE install) are migrated automatically.
 
 ## Building
 

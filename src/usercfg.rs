@@ -1,0 +1,106 @@
+//! USER.cfg handling: only the `g_language` line is ever touched.
+
+use crate::util::io_err;
+use std::fs;
+use std::path::Path;
+
+const LANGUAGE_LINE: &str = "g_language = english";
+
+/// For a `g_language = <value>` line, whether the value is already `english`;
+/// `None` if the line is not a `g_language` setting (comments don't match).
+fn language_line_is_english(line: &[u8]) -> Option<bool> {
+    let line = line.trim_ascii_start();
+    let name = b"g_language";
+    if line.len() < name.len() || !line[..name.len()].eq_ignore_ascii_case(name) {
+        return None;
+    }
+    let rest = line[name.len()..].trim_ascii_start();
+    let value = rest.strip_prefix(b"=")?;
+    Some(value.trim_ascii().eq_ignore_ascii_case(b"english"))
+}
+
+/// Return the new contents of USER.cfg, or `None` if it needs no change.
+/// Only `g_language` lines are touched; every other byte is preserved,
+/// including line endings, encoding and any other customizations.
+pub fn apply_language_setting(data: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(data.len() + 32);
+    let mut found = false;
+    let mut changed = false;
+    for raw in data.split_inclusive(|&b| b == b'\n') {
+        let body_len = raw.trim_ascii_end().len();
+        let (body, eol) = raw.split_at(body_len);
+        match language_line_is_english(body) {
+            Some(false) => {
+                found = true;
+                changed = true;
+                out.extend_from_slice(LANGUAGE_LINE.as_bytes());
+                out.extend_from_slice(eol);
+            }
+            Some(true) => {
+                found = true;
+                out.extend_from_slice(raw);
+            }
+            None => out.extend_from_slice(raw),
+        }
+    }
+    if !found {
+        let eol: &[u8] = if data.is_empty() || data.windows(2).any(|w| w == b"\r\n") {
+            b"\r\n"
+        } else if data.contains(&b'\n') {
+            b"\n"
+        } else {
+            b"\r\n"
+        };
+        if !data.is_empty() && !data.ends_with(b"\n") {
+            out.extend_from_slice(eol);
+        }
+        out.extend_from_slice(LANGUAGE_LINE.as_bytes());
+        out.extend_from_slice(eol);
+        changed = true;
+    }
+    changed.then_some(out)
+}
+
+/// Make sure USER.cfg sets `g_language = english`, touching nothing else.
+pub fn manage_user_cfg(live: &Path) -> Result<(), String> {
+    let target = live.join("USER.cfg");
+    let data = match fs::read(&target) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(io_err("read USER.cfg", &e)),
+    };
+    match apply_language_setting(&data) {
+        Some(new) => fs::write(&target, new).map_err(|e| io_err("write USER.cfg", &e)),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_cfg_only_touches_language_line() {
+        let a = |s: &str| apply_language_setting(s.as_bytes()).map(|v| String::from_utf8(v).unwrap());
+        // missing / empty file
+        assert_eq!(a(""), Some("g_language = english\r\n".into()));
+        // append, preserving everything and the file's line-ending style
+        assert_eq!(a("r_width = 1\nr_height = 2"), Some("r_width = 1\nr_height = 2\ng_language = english\n".into()));
+        assert_eq!(a("r_width = 1\r\n"), Some("r_width = 1\r\ng_language = english\r\n".into()));
+        // commented-out setting is not a g_language setting
+        assert_eq!(a("-- g_language = german\r\n"), Some("-- g_language = german\r\ng_language = english\r\n".into()));
+        // already english (any spacing/case): untouched
+        assert_eq!(a("x = 1\r\n  G_Language=English \r\ny = 2\r\n"), None);
+        // other language: only that line changes
+        assert_eq!(
+            a("x = 1\r\ng_language = german\r\ny = 2\r\n"),
+            Some("x = 1\r\ng_language = english\r\ny = 2\r\n".into())
+        );
+        // non-UTF-8 bytes elsewhere survive untouched
+        let mut data = vec![0xEF, 0xBB, 0xBF, 0xE9, b'\n'];
+        data.extend_from_slice(b"g_language = fr\n");
+        let out = apply_language_setting(&data).unwrap();
+        assert_eq!(&out[..5], &[0xEF, 0xBB, 0xBF, 0xE9, b'\n']);
+        assert_eq!(&out[5..], b"g_language = english\n");
+    }
+}

@@ -1,0 +1,213 @@
+//! The settings window (hold Shift while starting): per-environment
+//! Enable/Disable/Uninstall/Browse, plus the launch and USER.cfg options.
+//! Changes are saved as they are made.
+
+use crate::config::Config;
+use crate::detect;
+use crate::env::{Env, ENVS};
+use crate::ffi::*;
+use crate::log::format_date;
+use crate::ui::{self, ctl, message_box, set_text, FONT_BOLD, FONT_TITLE, FONT_UI, MUTED_ID_BASE};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const ROW_BASE: i32 = 100; // + 10 * env index
+const OFF_NAME: i32 = 0;
+const OFF_STATE: i32 = 1;
+const OFF_BROWSE: i32 = 2;
+const OFF_TOGGLE: i32 = 3;
+const OFF_UNINSTALL: i32 = 4;
+const ID_CHK_LAUNCH: i32 = 200;
+const ID_CHK_USERCFG: i32 = 201;
+const ID_PATH_BASE: i32 = MUTED_ID_BASE + 10; // + env index (muted)
+
+static RUN_AFTER: AtomicBool = AtomicBool::new(false);
+
+fn item(hwnd: Hwnd, id: i32) -> Hwnd {
+    unsafe { GetDlgItem(hwnd, id) }
+}
+
+fn row_id(i: usize, off: i32) -> i32 {
+    ROW_BASE + 10 * i as i32 + off
+}
+
+fn warn(hwnd: Hwnd, text: &str) {
+    message_box(hwnd, text, MB_OK | MB_ICONWARNING);
+}
+
+fn refresh(hwnd: Hwnd) {
+    for (i, name) in ENVS.iter().enumerate() {
+        let e = Env::open(name);
+        let (enabled, installed) = (e.enabled(), e.is_installed());
+        let release = e.s("installed_release");
+        let version = if release.is_empty() { "unknown version".to_string() } else { release };
+        let date = e.s("installed_on_unix").parse::<i64>().map(format_date).unwrap_or_default();
+        let when = if date.is_empty() { String::new() } else { format!(" on {date}") };
+        let state = match (enabled, installed) {
+            (true, true) => format!("\u{25CF}  Enabled   -   installed: {version}{when}"),
+            (true, false) => "\u{25CF}  Enabled   -   not installed yet (installs on the next update)".to_string(),
+            (false, true) => format!("\u{25CB}  Disabled   -   {version}{when} (files kept, localization off)"),
+            (false, false) => "\u{25CB}  Disabled   -   not installed".to_string(),
+        };
+        set_text(item(hwnd, row_id(i, OFF_STATE)), &state);
+        let path = match e.path() {
+            Some(p) => p.display().to_string(),
+            None => "Folder not set - click Browse...".to_string(),
+        };
+        set_text(item(hwnd, ID_PATH_BASE + i as i32), &path);
+        set_text(item(hwnd, row_id(i, OFF_TOGGLE)), if enabled { "Disable" } else { "Enable" });
+        unsafe {
+            EnableWindow(item(hwnd, row_id(i, OFF_UNINSTALL)), installed as i32);
+        }
+    }
+    let launch = unsafe { SendMessageW(item(hwnd, ID_CHK_LAUNCH), BM_GETCHECK, 0, 0) } == 1;
+    set_text(item(hwnd, ID_OK as i32), if launch { "Update && Launch" } else { "Update" });
+}
+
+fn browse(hwnd: Hwnd, i: usize) {
+    let name = ENVS[i];
+    if let Some(p) = detect::pick_folder(hwnd, &format!("Select your Star Citizen {name} folder")) {
+        Env::open(name).set_path(&detect::normalize(p, name));
+    }
+}
+
+fn toggle(hwnd: Hwnd, i: usize) {
+    let e = Env::open(ENVS[i]);
+    if e.enabled() {
+        if let Err(m) = e.disable() {
+            warn(hwnd, &m);
+        }
+        return;
+    }
+    if e.path().is_none() {
+        let all = Env::all();
+        let found = detect::locate(&e, &all).or_else(|| {
+            let picked = detect::pick_folder(hwnd, &format!("Select your Star Citizen {} folder", e.name))?;
+            let p = detect::normalize(picked, e.name);
+            e.set_path(&p);
+            Some(p)
+        });
+        if found.is_none() {
+            return;
+        }
+    }
+    if let Err(m) = e.enable() {
+        warn(hwnd, &m);
+    }
+}
+
+fn uninstall(hwnd: Hwnd, i: usize) {
+    let e = Env::open(ENVS[i]);
+    let where_ = e.path().map(|p| p.display().to_string()).unwrap_or_else(|| e.name.to_string());
+    let text = format!(
+        "Remove StarStrings from {}?\n\nThis deletes the localization files the updater installed in:\n{where_}\n\nYour USER.cfg is not changed. The updater will stop updating {} until you enable it again.",
+        e.name, e.name
+    );
+    if message_box(hwnd, &text, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
+        if let Err(m) = e.uninstall() {
+            warn(hwnd, &m);
+        }
+    }
+}
+
+extern "system" fn proc_(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
+    unsafe {
+        match msg {
+            WM_COMMAND => {
+                let id = (wp & 0xFFFF) as i32;
+                if id == ID_OK as i32 {
+                    RUN_AFTER.store(true, Ordering::SeqCst);
+                    DestroyWindow(hwnd);
+                } else if id == ID_CANCEL as i32 {
+                    DestroyWindow(hwnd);
+                } else if id == ID_CHK_LAUNCH {
+                    let on = SendMessageW(item(hwnd, ID_CHK_LAUNCH), BM_GETCHECK, 0, 0) == 1;
+                    Config::root().set_dword("launch_after_run", on as u32);
+                    refresh(hwnd);
+                } else if id == ID_CHK_USERCFG {
+                    let root = Config::root();
+                    match SendMessageW(item(hwnd, ID_CHK_USERCFG), BM_GETCHECK, 0, 0) {
+                        1 => root.set_dword("manage_user_cfg", 1),
+                        0 => root.set_dword("manage_user_cfg", 0),
+                        _ => root.delete("manage_user_cfg"), // undecided: ask on the next run
+                    }
+                } else {
+                    for i in 0..ENVS.len() {
+                        if id == row_id(i, OFF_BROWSE) {
+                            browse(hwnd, i);
+                        } else if id == row_id(i, OFF_TOGGLE) {
+                            toggle(hwnd, i);
+                        } else if id == row_id(i, OFF_UNINSTALL) {
+                            uninstall(hwnd, i);
+                        } else {
+                            continue;
+                        }
+                        refresh(hwnd);
+                    }
+                }
+                0
+            }
+            DM_GETDEFID => ((DC_HASDEFID << 16) | ID_OK) as isize,
+            WM_CLOSE => {
+                DestroyWindow(hwnd);
+                0
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                0
+            }
+            _ => ui::default_proc(hwnd, msg, wp, lp),
+        }
+    }
+}
+
+/// Show the settings window. Returns true if the user chose "Update && Launch".
+pub fn run() -> bool {
+    RUN_AFTER.store(false, Ordering::SeqCst);
+    let root = Config::root();
+    root.init_defaults();
+    let envs = Env::all();
+    crate::env::migrate_legacy(&root, &envs[0]);
+    for e in &envs {
+        e.init_defaults();
+        detect::locate(e, &envs); // show folders that can be found automatically
+    }
+
+    let hwnd = ui::create_window("StarStringsSettingsWindow", proc_, "StarStrings Updater - Settings", 600, 476, false);
+    if hwnd.is_null() {
+        return false;
+    }
+    ui::icon_ctl(hwnd, 20, 14, 48, 9);
+    ctl(hwnd, "STATIC", "Settings", SS_NOPREFIX, 80, 12, 500, 28, 10, FONT_TITLE);
+    ctl(hwnd, "STATIC", "Changes are saved as you make them.", SS_NOPREFIX, 80, 42, 500, 18, MUTED_ID_BASE + 1, FONT_UI);
+
+    for (i, name) in ENVS.iter().enumerate() {
+        let y = 82 + 92 * i as i32;
+        ctl(hwnd, "STATIC", name, SS_NOPREFIX, 20, y, 60, 20, row_id(i, OFF_NAME), FONT_BOLD);
+        ctl(hwnd, "STATIC", "", SS_NOPREFIX, 84, y, 500, 20, row_id(i, OFF_STATE), FONT_UI);
+        ctl(hwnd, "STATIC", "", SS_NOPREFIX, 20, y + 24, 560, 18, ID_PATH_BASE + i as i32, FONT_UI);
+        ctl(hwnd, "BUTTON", "Browse...", WS_TABSTOP | BS_PUSHBUTTON, 20, y + 48, 96, 28, row_id(i, OFF_BROWSE), FONT_UI);
+        ctl(hwnd, "BUTTON", "", WS_TABSTOP | BS_PUSHBUTTON, 124, y + 48, 96, 28, row_id(i, OFF_TOGGLE), FONT_UI);
+        ctl(hwnd, "BUTTON", "Uninstall", WS_TABSTOP | BS_PUSHBUTTON, 228, y + 48, 96, 28, row_id(i, OFF_UNINSTALL), FONT_UI);
+    }
+
+    let launch = ctl(hwnd, "BUTTON", "Launch the RSI Launcher after updating", WS_TABSTOP | BS_AUTOCHECKBOX, 20, 364, 560, 22, ID_CHK_LAUNCH, FONT_UI);
+    let usercfg = ctl(hwnd, "BUTTON", "Set g_language = english in USER.cfg (only that line is changed)", WS_TABSTOP | BS_AUTO3STATE, 20, 390, 560, 22, ID_CHK_USERCFG, FONT_UI);
+    ctl(hwnd, "STATIC", "A filled box on the USER.cfg option means \"ask me on the next update\".", SS_NOPREFIX, 40, 414, 540, 18, MUTED_ID_BASE + 2, FONT_UI);
+    let launch_on = root.bool_or("launch_after_run", true);
+    let usercfg_state = match root.get_dword("manage_user_cfg") {
+        Some(0) => 0,
+        Some(_) => 1,
+        None => 2,
+    };
+    unsafe {
+        SendMessageW(launch, BM_SETCHECK, launch_on as usize, 0);
+        SendMessageW(usercfg, BM_SETCHECK, usercfg_state, 0);
+    }
+
+    ctl(hwnd, "BUTTON", "Update && Launch", WS_TABSTOP | BS_DEFPUSHBUTTON, 320, 436, 150, 30, ID_OK as i32, FONT_UI);
+    ctl(hwnd, "BUTTON", "Close", WS_TABSTOP | BS_PUSHBUTTON, 480, 436, 100, 30, ID_CANCEL as i32, FONT_UI);
+
+    refresh(hwnd);
+    ui::run_window(hwnd);
+    RUN_AFTER.load(Ordering::SeqCst)
+}
