@@ -46,11 +46,14 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           $files = Get-ChildItem out -File | ForEach-Object { $_.FullName }
+          # Anything below 1.0 (v0.x) is a pre-release.
+          $pre = @()
+          if ($env:TAG -match '^v0\.') { $pre = @('--prerelease') }
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) {
             # Release already exists (e.g. created by hand): just attach the files.
             gh release upload $env:TAG $files --clobber
           } else {
-            gh release create $env:TAG $files --title $env:TAG --generate-notes
+            gh release create $env:TAG $files --title $env:TAG --generate-notes @pre
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

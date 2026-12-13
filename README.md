@@ -115,7 +115,7 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-The version shown in the exe's Properties comes from `Cargo.toml`, so bump it before tagging.
+The version shown in the exe's Properties comes from `Cargo.toml`, so bump it before tagging. Any version below 1.0 (tags starting with `v0.`) is published as a **pre-release**.
 
 ## License
 
