@@ -73,6 +73,22 @@ fn differs_beyond_language(a: &[u8], b: &[u8]) -> bool {
     strip(a) != strip(b)
 }
 
+/// The newest `user.backup-YYYYMMDD.cfg` in the folder (dates sort as text).
+fn latest_backup(live: &Path) -> Option<std::path::PathBuf> {
+    fs::read_dir(live)
+        .ok()?
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+            n.len() == "user.backup-YYYYMMDD.cfg".len()
+                && n.starts_with("user.backup-")
+                && n.ends_with(".cfg")
+                && n["user.backup-".len()..n.len() - ".cfg".len()].bytes().all(|c| c.is_ascii_digit())
+        })
+        .max_by_key(|e| e.file_name().to_string_lossy().to_ascii_lowercase())
+        .map(|e| e.path())
+}
+
 /// `user.backup-YYYYMMDD.cfg` (local date) next to USER.cfg.
 fn backup_path(live: &Path) -> std::path::PathBuf {
     live.join(format!("user.backup-{}.cfg", crate::log::local_date_compact()))
@@ -90,16 +106,15 @@ pub fn manage_user_cfg(live: &Path) -> Result<(), String> {
         return Ok(());
     };
     // Keep a copy of the file exactly as it was, so the change can always be undone.
-    // If today's backup already exists, only replace it when something other than
-    // the g_language line has changed since (our own line is not worth a new backup).
-    let backup = backup_path(live);
+    // Compare with the most recent backup, whatever its age: a new backup is only
+    // worth making if something other than our own g_language line has changed.
     let needs_backup = !data.is_empty()
-        && match fs::read(&backup) {
-            Ok(existing) => differs_beyond_language(&existing, &data),
-            Err(_) => true,
+        && match latest_backup(live).and_then(|p| fs::read(p).ok()) {
+            Some(existing) => differs_beyond_language(&existing, &data),
+            None => true,
         };
     if needs_backup {
-        fs::write(&backup, &data).map_err(|e| io_err("back up USER.cfg", &e))?;
+        fs::write(backup_path(live), &data).map_err(|e| io_err("back up USER.cfg", &e))?;
     }
     fs::write(&target, &new).map_err(|e| io_err("write USER.cfg", &e))?;
     // Read it back; if it isn't exactly what we meant to write, restore the original.
@@ -149,6 +164,29 @@ mod tests {
         manage_user_cfg(&dir).unwrap();
         assert_eq!(fs::read_to_string(&backup).unwrap(), edited);
         assert!(fs::read_to_string(dir.join("USER.cfg")).unwrap().contains("setting_5 = 500"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_backup_is_compared_by_content_not_date() {
+        let dir = std::env::temp_dir().join(format!("ss-usercfg-old-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let base = "r_width = 1920\r\nr_height = 1080\r\n";
+        // A backup from long ago that matches the current file apart from the language line.
+        let old = dir.join("user.backup-20200101.cfg");
+        fs::write(&old, format!("{base}g_language = german\r\n")).unwrap();
+        fs::write(dir.join("USER.cfg"), base).unwrap();
+
+        manage_user_cfg(&dir).unwrap();
+        assert!(!backup_path(&dir).exists(), "no new backup when only our line differs");
+        assert_eq!(fs::read_to_string(dir.join("USER.cfg")).unwrap(), format!("{base}g_language = english\r\n"));
+
+        // Something else changes: now a new, dated backup is made and the old one is kept.
+        let edited = format!("r_width = 2560\r\nr_height = 1080\r\ng_language = german\r\n");
+        fs::write(dir.join("USER.cfg"), &edited).unwrap();
+        manage_user_cfg(&dir).unwrap();
+        assert_eq!(fs::read_to_string(backup_path(&dir)).unwrap(), edited);
+        assert!(old.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
