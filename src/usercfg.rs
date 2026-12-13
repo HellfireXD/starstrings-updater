@@ -61,6 +61,18 @@ pub fn apply_language_setting(data: &[u8]) -> Option<Vec<u8>> {
     changed.then_some(out)
 }
 
+/// True if the two files differ in anything other than `g_language` lines.
+fn differs_beyond_language(a: &[u8], b: &[u8]) -> bool {
+    let strip = |d: &[u8]| -> Vec<u8> {
+        d.split_inclusive(|&c| c == b'\n')
+            .filter(|raw| language_line_is_english(raw.trim_ascii_end()).is_none())
+            .flatten()
+            .copied()
+            .collect()
+    };
+    strip(a) != strip(b)
+}
+
 /// `user.backup-YYYYMMDD.cfg` (local date) next to USER.cfg.
 fn backup_path(live: &Path) -> std::path::PathBuf {
     live.join(format!("user.backup-{}.cfg", crate::log::local_date_compact()))
@@ -78,9 +90,15 @@ pub fn manage_user_cfg(live: &Path) -> Result<(), String> {
         return Ok(());
     };
     // Keep a copy of the file exactly as it was, so the change can always be undone.
-    // One backup per day: if today's already exists it holds the earliest state, so keep it.
+    // If today's backup already exists, only replace it when something other than
+    // the g_language line has changed since (our own line is not worth a new backup).
     let backup = backup_path(live);
-    if !data.is_empty() && !backup.exists() {
+    let needs_backup = !data.is_empty()
+        && match fs::read(&backup) {
+            Ok(existing) => differs_beyond_language(&existing, &data),
+            Err(_) => true,
+        };
+    if needs_backup {
         fs::write(&backup, &data).map_err(|e| io_err("back up USER.cfg", &e))?;
     }
     fs::write(&target, &new).map_err(|e| io_err("write USER.cfg", &e))?;
@@ -117,6 +135,20 @@ mod tests {
         // already english: no rewrite, no change
         manage_user_cfg(&dir).unwrap();
         assert_eq!(fs::read_to_string(dir.join("USER.cfg")).unwrap(), after);
+
+        // Only the language line differs from today's backup: the backup is left alone.
+        let changed_lang = after.replace("g_language = english", "g_language = german");
+        fs::write(dir.join("USER.cfg"), &changed_lang).unwrap();
+        manage_user_cfg(&dir).unwrap();
+        assert_eq!(fs::read_to_string(&backup).unwrap(), original);
+        assert_eq!(fs::read_to_string(dir.join("USER.cfg")).unwrap(), after);
+
+        // Another setting changed since the backup: a fresh backup of the current file is taken.
+        let edited = changed_lang.replace("setting_5 = 5", "setting_5 = 500");
+        fs::write(dir.join("USER.cfg"), &edited).unwrap();
+        manage_user_cfg(&dir).unwrap();
+        assert_eq!(fs::read_to_string(&backup).unwrap(), edited);
+        assert!(fs::read_to_string(dir.join("USER.cfg")).unwrap().contains("setting_5 = 500"));
         let _ = fs::remove_dir_all(&dir);
     }
 
