@@ -21,7 +21,7 @@ Please direct feedback about the translation itself to the StarStrings repositor
 1. Finds your Star Citizen `LIVE` folder (saved setting, then a scan of drives `C:` to `Z:`, then a folder picker).
 2. Asks GitHub for the latest StarStrings release.
 3. If a new release is available, downloads `StarStrings-LIVE.zip`, verifies its SHA-256 against the digest GitHub publishes, extracts it and copies `Data` into `LIVE`.
-4. Optionally creates or updates `USER.cfg` so it contains `g_language = english`.
+4. If you agree, creates or updates `USER.cfg` so it contains `g_language = english`. The updater asks the first time, with a **Remember this choice** checkbox. It only ever touches the `g_language` line: it appends `g_language = english` if there isn't one, or changes just that line if it's set to another language. The rest of an existing `USER.cfg` (your other settings, comments, line endings) is left byte-for-byte as it was, and the file is only written if something actually needs to change. A missing `USER.cfg` is created containing just that one line.
 5. Launches the RSI Launcher.
 
 If anything fails, it shows a short message and still launches the RSI Launcher.
@@ -37,11 +37,11 @@ Settings are stored in the Windows registry under `HKEY_CURRENT_USER\Software\St
 | `asset_name` | `StarStrings-LIVE.zip` | Release asset to install |
 | `sc_live_dir` | *(auto-detected)* | Star Citizen `LIVE` folder |
 | `rsi_launcher_exe` | `C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe` | Launcher to start |
-| `manage_user_cfg` | `1` | Manage `USER.cfg` (DWORD) |
+| `manage_user_cfg` | *(not set - you are asked)* | Manage `USER.cfg` (DWORD, `1` or `0`); written when you tick "Remember this choice" |
 | `launch_after_run` | `1` | Start the launcher when done (DWORD) |
 | `installed_release`, `installed_sha256`, `installed_uploaded_at`, `installed_on_unix` | empty | Version tracking |
 
-To reset everything, delete that registry key.
+To reset everything, delete that registry key. To be asked about `USER.cfg` again, delete just the `manage_user_cfg` value.
 
 ## Building
 

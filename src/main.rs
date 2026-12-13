@@ -11,7 +11,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -116,6 +116,8 @@ extern "system" {
     fn GetSystemMetrics(index: i32) -> i32;
     fn AdjustWindowRectEx(rect: *mut Rect, style: u32, menu: i32, ex_style: u32) -> i32;
     fn LoadCursorW(inst: Hinst, name: *const u16) -> *mut c_void;
+    fn IsDialogMessageW(hwnd: Hwnd, msg: *const Msg) -> i32;
+    fn SetForegroundWindow(hwnd: Hwnd) -> i32;
 }
 
 #[link(name = "gdi32")]
@@ -177,6 +179,16 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const WM_DESTROY: u32 = 0x0002;
 const WM_CLOSE: u32 = 0x0010;
 const WM_SETFONT: u32 = 0x0030;
+const WM_COMMAND: u32 = 0x0111;
+const BM_GETCHECK: u32 = 0x00F0;
+const WS_TABSTOP: u32 = 0x0001_0000;
+const BS_PUSHBUTTON: u32 = 0;
+const BS_DEFPUSHBUTTON: u32 = 1;
+const BS_AUTOCHECKBOX: u32 = 3;
+const WS_EX_TOPMOST: u32 = 0x0000_0008;
+const ID_YES: usize = 1;
+const ID_NO: usize = 2;
+const ID_REMEMBER: usize = 3;
 const PBM_SETPOS: u32 = 0x0402;
 const PBM_SETRANGE32: u32 = 0x0406;
 const WS_CHILD_VISIBLE: u32 = 0x5000_0000;
@@ -186,6 +198,9 @@ const REG_DWORD: u32 = 4;
 const KEY_ALL_ACCESS: u32 = 0x000F_003F;
 
 static ALLOW_CLOSE: AtomicBool = AtomicBool::new(false);
+static PROMPT_RESULT: AtomicI32 = AtomicI32::new(-1);
+static PROMPT_REMEMBER: AtomicBool = AtomicBool::new(false);
+static PROMPT_CHECK: AtomicUsize = AtomicUsize::new(0);
 
 extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
     unsafe {
@@ -204,6 +219,112 @@ extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }
+}
+
+extern "system" fn prompt_proc(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
+    unsafe {
+        match msg {
+            WM_COMMAND => {
+                let id = wp & 0xFFFF;
+                if id == ID_YES || id == ID_NO {
+                    let chk = PROMPT_CHECK.load(Ordering::SeqCst) as Hwnd;
+                    let remember = SendMessageW(chk, BM_GETCHECK, 0, 0) == 1;
+                    PROMPT_REMEMBER.store(remember, Ordering::SeqCst);
+                    PROMPT_RESULT.store((id == ID_YES) as i32, Ordering::SeqCst);
+                    DestroyWindow(hwnd);
+                }
+                0
+            }
+            // Closing with the X counts as "No" for this run and is never remembered.
+            WM_CLOSE => {
+                DestroyWindow(hwnd);
+                0
+            }
+            // Runs on the worker thread, so this ends the dialog's own message loop.
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                0
+            }
+            _ => DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
+}
+
+/// Modal-style yes/no dialog with a "Remember this choice" checkbox.
+/// Returns `(yes, remember)`. Runs its own message loop on the calling thread.
+fn ask_user_cfg() -> (bool, bool) {
+    PROMPT_RESULT.store(-1, Ordering::SeqCst);
+    PROMPT_REMEMBER.store(false, Ordering::SeqCst);
+    unsafe {
+        let inst = GetModuleHandleW(null());
+        let class = wide("StarStringsPromptWindow");
+        let wc = WndClassExW {
+            cb_size: std::mem::size_of::<WndClassExW>() as u32,
+            style: 0,
+            wnd_proc: prompt_proc,
+            cb_cls_extra: 0,
+            cb_wnd_extra: 0,
+            instance: inst,
+            icon: null_mut(),
+            cursor: LoadCursorW(null_mut(), 32512 as *const u16),
+            background: 16usize as *mut c_void,
+            menu_name: null(),
+            class_name: class.as_ptr(),
+            icon_sm: null_mut(),
+        };
+        RegisterClassExW(&wc);
+
+        let (cw, ch) = (400, 136);
+        let mut r = Rect { left: 0, top: 0, right: cw, bottom: ch };
+        AdjustWindowRectEx(&mut r, WS_CAPTION_SYSMENU, 0, WS_EX_TOPMOST);
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        let x = (GetSystemMetrics(0) - w) / 2;
+        let y = (GetSystemMetrics(1) - h) / 2;
+        let title = wide("StarStrings Updater");
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST, class.as_ptr(), title.as_ptr(), WS_CAPTION_SYSMENU, x, y, w, h,
+            null_mut(), null_mut(), inst, null_mut(),
+        );
+        if hwnd.is_null() {
+            return (false, false);
+        }
+
+        let child = |cls: &str, text: &str, style: u32, x: i32, y: i32, w: i32, h: i32, id: usize| {
+            let (c, t) = (wide(cls), wide(text));
+            let ctl = CreateWindowExW(
+                0, c.as_ptr(), t.as_ptr(), WS_CHILD_VISIBLE | style, x, y, w, h,
+                hwnd, id as *mut c_void, inst, null_mut(),
+            );
+            SendMessageW(ctl, WM_SETFONT, GetStockObject(17) as usize, 1);
+            ctl
+        };
+        child(
+            "STATIC",
+            "Set g_language = english in USER.cfg in your Star Citizen LIVE folder? \
+             This is required for StarStrings to take effect. Existing USER.cfg settings are kept.",
+            0, 16, 14, cw - 32, 44, 0,
+        );
+        let chk = child("BUTTON", "Remember this choice", WS_TABSTOP | BS_AUTOCHECKBOX, 16, 68, cw - 32, 20, ID_REMEMBER);
+        PROMPT_CHECK.store(chk as usize, Ordering::SeqCst);
+        child("BUTTON", "Yes", WS_TABSTOP | BS_DEFPUSHBUTTON, cw - 184, 98, 80, 26, ID_YES);
+        child("BUTTON", "No", WS_TABSTOP | BS_PUSHBUTTON, cw - 96, 98, 80, 26, ID_NO);
+
+        ShowWindow(hwnd, 5);
+        UpdateWindow(hwnd);
+        SetForegroundWindow(hwnd);
+
+        let mut msg = Msg { hwnd: null_mut(), message: 0, wparam: 0, lparam: 0, time: 0, pt_x: 0, pt_y: 0, private: 0 };
+        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            if IsDialogMessageW(hwnd, &msg) == 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+    (
+        PROMPT_RESULT.load(Ordering::SeqCst) == 1,
+        PROMPT_REMEMBER.load(Ordering::SeqCst),
+    )
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -348,7 +469,8 @@ impl Config {
         self.str_or("asset_name", "StarStrings-LIVE.zip");
         self.str_or("sc_live_dir", "");
         self.str_or("rsi_launcher_exe", DEFAULT_LAUNCHER);
-        self.bool_or("manage_user_cfg", true);
+        // `manage_user_cfg` is deliberately not created: until the user picks
+        // (and ticks "Remember this choice") the updater asks.
         self.bool_or("launch_after_run", true);
         self.str_or("installed_release", "");
         self.str_or("installed_sha256", "");
@@ -914,42 +1036,91 @@ fn find_root(dir: &Path, depth: u32) -> Option<PathBuf> {
     None
 }
 
-fn find_user_cfg(root: &Path) -> Option<PathBuf> {
-    fs::read_dir(root)
-        .ok()?
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case("user.cfg"))
-        .map(|e| e.path())
+/// Whether to manage USER.cfg: the saved choice if there is one, otherwise ask.
+fn decide_user_cfg(ui: Ui, cfg: &Config) -> bool {
+    if let Some(v) = cfg.get_dword("manage_user_cfg") {
+        return v != 0;
+    }
+    set_status(ui, "Waiting for your choice about USER.cfg...", -1);
+    let (yes, remember) = ask_user_cfg();
+    if remember {
+        cfg.set_dword("manage_user_cfg", yes as u32);
+    }
+    yes
 }
 
-fn manage_user_cfg(root: &Path, live: &Path) -> Result<(), String> {
+const LANGUAGE_LINE: &str = "g_language = english";
+
+/// For a `g_language = <value>` line, whether the value is already `english`;
+/// `None` if the line is not a `g_language` setting (comments don't match).
+fn language_line_is_english(line: &[u8]) -> Option<bool> {
+    let line = line.trim_ascii_start();
+    let name = b"g_language";
+    if line.len() < name.len() || !line[..name.len()].eq_ignore_ascii_case(name) {
+        return None;
+    }
+    let rest = line[name.len()..].trim_ascii_start();
+    let value = rest.strip_prefix(b"=")?;
+    Some(value.trim_ascii().eq_ignore_ascii_case(b"english"))
+}
+
+/// Return the new contents of USER.cfg, or `None` if it needs no change.
+/// Only `g_language` lines are touched; every other byte is preserved,
+/// including line endings, encoding and any other customizations.
+fn apply_language_setting(data: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(data.len() + 32);
+    let mut found = false;
+    let mut changed = false;
+    for raw in data.split_inclusive(|&b| b == b'\n') {
+        let body_len = raw.trim_ascii_end().len();
+        let (body, eol) = raw.split_at(body_len);
+        match language_line_is_english(body) {
+            Some(false) => {
+                found = true;
+                changed = true;
+                out.extend_from_slice(LANGUAGE_LINE.as_bytes());
+                out.extend_from_slice(eol);
+            }
+            Some(true) => {
+                found = true;
+                out.extend_from_slice(raw);
+            }
+            None => out.extend_from_slice(raw),
+        }
+    }
+    if !found {
+        let eol: &[u8] = if data.is_empty() || data.windows(2).any(|w| w == b"\r\n") {
+            b"\r\n"
+        } else if data.contains(&b'\n') {
+            b"\n"
+        } else {
+            b"\r\n"
+        };
+        if !data.is_empty() && !data.ends_with(b"\n") {
+            out.extend_from_slice(eol);
+        }
+        out.extend_from_slice(LANGUAGE_LINE.as_bytes());
+        out.extend_from_slice(eol);
+        changed = true;
+    }
+    changed.then_some(out)
+}
+
+/// Make sure USER.cfg sets `g_language = english`, touching nothing else.
+fn manage_user_cfg(live: &Path) -> Result<(), String> {
     let target = live.join("USER.cfg");
-    if !target.exists() {
-        match find_user_cfg(root) {
-            Some(src) => fs::copy(src, &target).map(|_| ()),
-            None => fs::write(&target, "g_language = english\r\n"),
-        }
-        .map_err(|e| format!("write USER.cfg: {e}"))?;
-        return Ok(());
+    let data = match fs::read(&target) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(format!("read USER.cfg: {e}")),
+    };
+    match apply_language_setting(&data) {
+        Some(new) => fs::write(&target, new).map_err(|e| format!("write USER.cfg: {e}")),
+        None => Ok(()),
     }
-    let text = fs::read(&target).map_err(|e| format!("read USER.cfg: {e}"))?;
-    let text = String::from_utf8_lossy(&text);
-    let has = text.lines().any(|l| {
-        let l = l.trim_start().to_ascii_lowercase();
-        l.starts_with("g_language") && l[10..].trim_start().starts_with('=')
-    });
-    if !has {
-        let mut out = text.into_owned();
-        if !out.is_empty() && !out.ends_with('\n') {
-            out.push_str("\r\n");
-        }
-        out.push_str("g_language = english\r\n");
-        fs::write(&target, out).map_err(|e| format!("update USER.cfg: {e}"))?;
-    }
-    Ok(())
 }
 
-fn install(ui: Ui, cfg: &Config, live: &Path, rel: &Release, tmp: &Path) -> Result<(), String> {
+fn install(ui: Ui, cfg: &Config, live: &Path, rel: &Release, tmp: &Path, manage: bool) -> Result<(), String> {
     fs::create_dir_all(tmp).map_err(|e| format!("temp dir: {e}"))?;
     let zip = tmp.join(cfg.str_or("asset_name", "StarStrings-LIVE.zip"));
 
@@ -979,8 +1150,8 @@ fn install(ui: Ui, cfg: &Config, live: &Path, rel: &Release, tmp: &Path) -> Resu
 
     set_status(ui, "Installing files...", 85);
     copy_dir_recursive(&root.join("Data"), &live.join("Data"))?;
-    if cfg.bool_or("manage_user_cfg", true) {
-        manage_user_cfg(&root, live)?;
+    if manage {
+        manage_user_cfg(live)?;
     }
 
     set_status(ui, "Saving settings...", 95);
@@ -992,17 +1163,20 @@ fn install(ui: Ui, cfg: &Config, live: &Path, rel: &Release, tmp: &Path) -> Resu
     Ok(())
 }
 
-fn update_flow(ui: Ui, cfg: &Config, live: &Path) -> Result<(), String> {
+fn update_flow(ui: Ui, cfg: &Config, live: &Path, manage: bool) -> Result<(), String> {
     set_status(ui, "Checking GitHub for updates...", 15);
     let rel = fetch_release(cfg)?;
     if is_up_to_date(cfg, live, &rel) {
+        if manage {
+            manage_user_cfg(live)?;
+        }
         set_status(ui, "StarStrings is up to date.", 95);
         pause(600);
         return Ok(());
     }
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
     let tmp = std::env::temp_dir().join(format!("StarStringsUpdater-{}-{nanos}", std::process::id()));
-    let result = install(ui, cfg, live, &rel, &tmp);
+    let result = install(ui, cfg, live, &rel, &tmp, manage);
     let _ = fs::remove_dir_all(&tmp);
     result
 }
@@ -1026,7 +1200,8 @@ fn run(ui: Ui) {
 
     match locate_live(ui, &cfg) {
         Some(live) => {
-            if let Err(e) = update_flow(ui, &cfg, &live) {
+            let manage = decide_user_cfg(ui, &cfg);
+            if let Err(e) = update_flow(ui, &cfg, &live, manage) {
                 set_status(ui, &format!("Update skipped: {}", short_err(&e)), -1);
                 pause(2500);
             }
@@ -1146,6 +1321,31 @@ mod tests {
             h.update(chunk);
         }
         assert_eq!(h.finish(), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    }
+
+    #[test]
+    fn user_cfg_only_touches_language_line() {
+        let a = |s: &str| apply_language_setting(s.as_bytes()).map(|v| String::from_utf8(v).unwrap());
+        // missing / empty file
+        assert_eq!(a(""), Some("g_language = english\r\n".into()));
+        // append, preserving everything and the file's line-ending style
+        assert_eq!(a("r_width = 1\nr_height = 2"), Some("r_width = 1\nr_height = 2\ng_language = english\n".into()));
+        assert_eq!(a("r_width = 1\r\n"), Some("r_width = 1\r\ng_language = english\r\n".into()));
+        // commented-out setting is not a g_language setting
+        assert_eq!(a("-- g_language = german\r\n"), Some("-- g_language = german\r\ng_language = english\r\n".into()));
+        // already english (any spacing/case): untouched
+        assert_eq!(a("x = 1\r\n  G_Language=English \r\ny = 2\r\n"), None);
+        // other language: only that line changes
+        assert_eq!(
+            a("x = 1\r\ng_language = german\r\ny = 2\r\n"),
+            Some("x = 1\r\ng_language = english\r\ny = 2\r\n".into())
+        );
+        // non-UTF-8 bytes elsewhere survive untouched
+        let mut data = vec![0xEF, 0xBB, 0xBF, 0xE9, b'\n'];
+        data.extend_from_slice(b"g_language = fr\n");
+        let out = apply_language_setting(&data).unwrap();
+        assert_eq!(&out[..5], &[0xEF, 0xBB, 0xBF, 0xE9, b'\n']);
+        assert_eq!(&out[5..], b"g_language = english\n");
     }
 
     #[test]
