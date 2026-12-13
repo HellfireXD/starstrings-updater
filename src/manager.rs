@@ -2,7 +2,7 @@
 //! Enable/Disable/Uninstall/Browse, plus the launch and USER.cfg options.
 //! Changes are saved as they are made.
 
-use crate::config::Config;
+use crate::config::{Config, MAX_BACKUPS_LIMIT};
 use crate::detect;
 use crate::env::{Env, ENVS};
 use crate::ffi::*;
@@ -18,6 +18,7 @@ const OFF_TOGGLE: i32 = 3;
 const OFF_UNINSTALL: i32 = 4;
 const ID_CHK_LAUNCH: i32 = 200;
 const ID_CHK_USERCFG: i32 = 201;
+const ID_EDIT_BACKUPS: i32 = 202;
 const ID_PATH_BASE: i32 = MUTED_ID_BASE + 10; // + env index (muted)
 
 static RUN_AFTER: AtomicBool = AtomicBool::new(false);
@@ -114,9 +115,28 @@ extern "system" fn proc_(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
         match msg {
             WM_COMMAND => {
                 let id = (wp & 0xFFFF) as i32;
+                let code = (wp >> 16) & 0xFFFF;
                 if id == ID_OK as i32 {
-                    RUN_AFTER.store(true, Ordering::SeqCst);
-                    DestroyWindow(hwnd);
+                    // Enter inside the number box should just finish editing, not start the update.
+                    if GetFocus() == item(hwnd, ID_EDIT_BACKUPS) {
+                        SetFocus(item(hwnd, ID_OK as i32));
+                    } else {
+                        RUN_AFTER.store(true, Ordering::SeqCst);
+                        DestroyWindow(hwnd);
+                    }
+                } else if id == ID_EDIT_BACKUPS {
+                    if code == EN_CHANGE {
+                        let mut buf = [0u16; 8];
+                        let n = GetWindowTextW(item(hwnd, ID_EDIT_BACKUPS), buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+                        if let Ok(v) = String::from_utf16_lossy(&buf[..n]).trim().parse::<u32>() {
+                            if (1..=MAX_BACKUPS_LIMIT).contains(&v) {
+                                Config::root().set_dword("max_user_cfg_backups", v);
+                            }
+                        }
+                    } else if code == EN_KILLFOCUS {
+                        // Show the value that is actually saved (fixes empty or out-of-range text).
+                        set_text(item(hwnd, ID_EDIT_BACKUPS), &Config::root().max_backups().to_string());
+                    }
                 } else if id == ID_CANCEL as i32 {
                     DestroyWindow(hwnd);
                 } else if id == ID_CHK_LAUNCH {
@@ -172,7 +192,7 @@ pub fn run() -> bool {
         detect::locate(e, &envs); // show folders that can be found automatically
     }
 
-    let hwnd = ui::create_window("StarStringsSettingsWindow", proc_, "StarStrings Updater - Settings", 600, 476, false);
+    let hwnd = ui::create_window("StarStringsSettingsWindow", proc_, "StarStrings Updater - Settings", 600, 520, false);
     if hwnd.is_null() {
         return false;
     }
@@ -204,8 +224,17 @@ pub fn run() -> bool {
         SendMessageW(usercfg, BM_SETCHECK, usercfg_state, 0);
     }
 
-    ctl(hwnd, "BUTTON", "Update && Launch", WS_TABSTOP | BS_DEFPUSHBUTTON, 320, 436, 150, 30, ID_OK as i32, FONT_UI);
-    ctl(hwnd, "BUTTON", "Close", WS_TABSTOP | BS_PUSHBUTTON, 480, 436, 100, 30, ID_CANCEL as i32, FONT_UI);
+    ctl(hwnd, "STATIC", "Keep up to this many USER.cfg backups (older ones are deleted):", SS_NOPREFIX, 20, 446, 400, 22, 11, FONT_UI);
+    let edit = ctl(
+        hwnd, "EDIT", &root.max_backups().to_string(),
+        WS_TABSTOP | WS_BORDER | ES_NUMBER | ES_CENTER | ES_AUTOHSCROLL, 430, 443, 52, 26, ID_EDIT_BACKUPS, FONT_UI,
+    );
+    unsafe {
+        SendMessageW(edit, EM_LIMITTEXT, 2, 0);
+    }
+
+    ctl(hwnd, "BUTTON", "Update && Launch", WS_TABSTOP | BS_DEFPUSHBUTTON, 320, 480, 150, 30, ID_OK as i32, FONT_UI);
+    ctl(hwnd, "BUTTON", "Close", WS_TABSTOP | BS_PUSHBUTTON, 480, 480, 100, 30, ID_CANCEL as i32, FONT_UI);
 
     refresh(hwnd);
     ui::run_window(hwnd);

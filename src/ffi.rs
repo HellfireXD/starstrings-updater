@@ -133,6 +133,9 @@ extern "system" {
     pub fn MessageBoxW(hwnd: Hwnd, text: *const u16, caption: *const u16, flags: u32) -> i32;
     pub fn GetAsyncKeyState(key: i32) -> i16;
     pub fn GetDpiForSystem() -> u32;
+    pub fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, max: i32) -> i32;
+    pub fn GetFocus() -> Hwnd;
+    pub fn SetFocus(hwnd: Hwnd) -> Hwnd;
 }
 
 #[link(name = "gdi32")]
@@ -140,6 +143,7 @@ extern "system" {
     pub fn CreateSolidBrush(color: u32) -> *mut c_void;
     pub fn SetTextColor(hdc: *mut c_void, color: u32) -> u32;
     pub fn SetBkMode(hdc: *mut c_void, mode: i32) -> i32;
+    pub fn SetBkColor(hdc: *mut c_void, color: u32) -> u32;
     pub fn CreateFontW(
         height: i32,
         width: i32,
@@ -225,6 +229,14 @@ pub const WM_DESTROY: u32 = 0x0002;
 pub const WM_CLOSE: u32 = 0x0010;
 pub const WM_SETFONT: u32 = 0x0030;
 pub const WM_COMMAND: u32 = 0x0111;
+pub const WM_CTLCOLOREDIT: u32 = 0x0133;
+pub const EN_KILLFOCUS: usize = 0x0200;
+pub const EN_CHANGE: usize = 0x0300;
+pub const EM_LIMITTEXT: u32 = 0x00C5;
+pub const ES_CENTER: u32 = 0x0001;
+pub const ES_AUTOHSCROLL: u32 = 0x0080;
+pub const ES_NUMBER: u32 = 0x2000;
+pub const WS_BORDER: u32 = 0x0080_0000;
 pub const WM_CTLCOLORBTN: u32 = 0x0135;
 pub const WM_CTLCOLORSTATIC: u32 = 0x0138;
 pub const DM_GETDEFID: u32 = 0x0400;

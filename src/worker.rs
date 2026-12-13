@@ -90,7 +90,7 @@ fn install(
     asset: &Asset,
     shared: &Path, // holds the downloaded package, shared by all environments in this run
     tmp: &Path,    // this environment's scratch folder
-    manage: bool,
+    manage: Option<usize>, // Some(n) = manage USER.cfg, keeping n backups
     lo: i32,
     hi: i32,
 ) -> Result<(), String> {
@@ -131,8 +131,8 @@ fn install(
     set_status(ui, &format!("Installing into {name}..."), at(85));
     let mut files = Vec::new();
     copy_tree(&root.join("Data"), &dir.join("Data"), "Data", &mut files)?;
-    if manage {
-        manage_user_cfg(dir)?;
+    if let Some(keep) = manage {
+        manage_user_cfg(dir, keep)?;
     }
 
     env.cfg.set_str("installed_release", rel_name);
@@ -151,7 +151,7 @@ fn process_env(
     env: &Env,
     dir: &Path,
     rel: &Release,
-    manage: bool,
+    manage: Option<usize>,
     tmp_base: &Path,
     lo: i32,
     hi: i32,
@@ -162,8 +162,8 @@ fn process_env(
         return Outcome::Failed(format!("release {} has no {want} package", rel.name));
     };
     if is_up_to_date(env, dir, asset) {
-        if manage {
-            if let Err(e) = manage_user_cfg(dir) {
+        if let Some(keep) = manage {
+            if let Err(e) = manage_user_cfg(dir, keep) {
                 return Outcome::Failed(e);
             }
         }
@@ -245,7 +245,7 @@ pub fn run(ui: Ui) {
             }
         }
         if !targets.is_empty() {
-            let manage = decide_user_cfg(ui, &root);
+            let manage = decide_user_cfg(ui, &root).then(|| root.max_backups());
             set_status(ui, "Checking GitHub for updates...", 15);
             match github::fetch_release(&root) {
                 Err(e) => {

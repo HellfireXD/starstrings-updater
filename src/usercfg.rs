@@ -73,20 +73,32 @@ fn differs_beyond_language(a: &[u8], b: &[u8]) -> bool {
     strip(a) != strip(b)
 }
 
-/// The newest `user.backup-YYYYMMDD.cfg` in the folder (dates sort as text).
-fn latest_backup(live: &Path) -> Option<std::path::PathBuf> {
-    fs::read_dir(live)
-        .ok()?
-        .flatten()
-        .filter(|e| {
+/// All `user.backup-YYYYMMDD.cfg` files in the folder, oldest first (dates sort as text).
+fn list_backups(live: &Path) -> Vec<std::path::PathBuf> {
+    let mut found: Vec<(String, std::path::PathBuf)> = fs::read_dir(live)
+        .map(|rd| rd.flatten().collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|e| {
             let n = e.file_name().to_string_lossy().to_ascii_lowercase();
-            n.len() == "user.backup-YYYYMMDD.cfg".len()
+            let ok = n.len() == "user.backup-YYYYMMDD.cfg".len()
                 && n.starts_with("user.backup-")
                 && n.ends_with(".cfg")
-                && n["user.backup-".len()..n.len() - ".cfg".len()].bytes().all(|c| c.is_ascii_digit())
+                && n["user.backup-".len()..n.len() - ".cfg".len()].bytes().all(|c| c.is_ascii_digit());
+            ok.then(|| (n, e.path()))
         })
-        .max_by_key(|e| e.file_name().to_string_lossy().to_ascii_lowercase())
-        .map(|e| e.path())
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, p)| p).collect()
+}
+
+/// Delete the oldest backups so that at most `keep` remain.
+fn prune_backups(live: &Path, keep: usize) {
+    let backups = list_backups(live);
+    let excess = backups.len().saturating_sub(keep.max(1));
+    for old in backups.into_iter().take(excess) {
+        let _ = fs::remove_file(old);
+    }
 }
 
 /// `user.backup-YYYYMMDD.cfg` (local date) next to USER.cfg.
@@ -95,7 +107,14 @@ fn backup_path(live: &Path) -> std::path::PathBuf {
 }
 
 /// Make sure USER.cfg sets `g_language = english`, touching nothing else.
-pub fn manage_user_cfg(live: &Path) -> Result<(), String> {
+/// At most `keep` dated backups are retained; older ones are deleted.
+pub fn manage_user_cfg(live: &Path, keep: usize) -> Result<(), String> {
+    update_user_cfg(live)?;
+    prune_backups(live, keep);
+    Ok(())
+}
+
+fn update_user_cfg(live: &Path) -> Result<(), String> {
     let target = live.join("USER.cfg");
     let data = match fs::read(&target) {
         Ok(d) => d,
@@ -109,7 +128,7 @@ pub fn manage_user_cfg(live: &Path) -> Result<(), String> {
     // Compare with the most recent backup, whatever its age: a new backup is only
     // worth making if something other than our own g_language line has changed.
     let needs_backup = !data.is_empty()
-        && match latest_backup(live).and_then(|p| fs::read(p).ok()) {
+        && match list_backups(live).last().and_then(|p| fs::read(p).ok()) {
             Some(existing) => differs_beyond_language(&existing, &data),
             None => true,
         };
@@ -139,7 +158,7 @@ mod tests {
         }
         fs::write(dir.join("USER.cfg"), &original).unwrap();
 
-        manage_user_cfg(&dir).unwrap();
+        manage_user_cfg(&dir, 3).unwrap();
 
         let after = fs::read_to_string(dir.join("USER.cfg")).unwrap();
         assert_eq!(after, format!("{original}g_language = english\r\n"));
@@ -148,20 +167,20 @@ mod tests {
         assert!(name.starts_with("user.backup-") && name.ends_with(".cfg") && name.len() == "user.backup-YYYYMMDD.cfg".len(), "{name}");
         assert_eq!(fs::read_to_string(&backup).unwrap(), original);
         // already english: no rewrite, no change
-        manage_user_cfg(&dir).unwrap();
+        manage_user_cfg(&dir, 3).unwrap();
         assert_eq!(fs::read_to_string(dir.join("USER.cfg")).unwrap(), after);
 
         // Only the language line differs from today's backup: the backup is left alone.
         let changed_lang = after.replace("g_language = english", "g_language = german");
         fs::write(dir.join("USER.cfg"), &changed_lang).unwrap();
-        manage_user_cfg(&dir).unwrap();
+        manage_user_cfg(&dir, 3).unwrap();
         assert_eq!(fs::read_to_string(&backup).unwrap(), original);
         assert_eq!(fs::read_to_string(dir.join("USER.cfg")).unwrap(), after);
 
         // Another setting changed since the backup: a fresh backup of the current file is taken.
         let edited = changed_lang.replace("setting_5 = 5", "setting_5 = 500");
         fs::write(dir.join("USER.cfg"), &edited).unwrap();
-        manage_user_cfg(&dir).unwrap();
+        manage_user_cfg(&dir, 3).unwrap();
         assert_eq!(fs::read_to_string(&backup).unwrap(), edited);
         assert!(fs::read_to_string(dir.join("USER.cfg")).unwrap().contains("setting_5 = 500"));
         let _ = fs::remove_dir_all(&dir);
@@ -177,16 +196,41 @@ mod tests {
         fs::write(&old, format!("{base}g_language = german\r\n")).unwrap();
         fs::write(dir.join("USER.cfg"), base).unwrap();
 
-        manage_user_cfg(&dir).unwrap();
+        manage_user_cfg(&dir, 3).unwrap();
         assert!(!backup_path(&dir).exists(), "no new backup when only our line differs");
         assert_eq!(fs::read_to_string(dir.join("USER.cfg")).unwrap(), format!("{base}g_language = english\r\n"));
 
         // Something else changes: now a new, dated backup is made and the old one is kept.
         let edited = format!("r_width = 2560\r\nr_height = 1080\r\ng_language = german\r\n");
         fs::write(dir.join("USER.cfg"), &edited).unwrap();
-        manage_user_cfg(&dir).unwrap();
+        manage_user_cfg(&dir, 3).unwrap();
         assert_eq!(fs::read_to_string(backup_path(&dir)).unwrap(), edited);
         assert!(old.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_the_newest_backups_are_kept() {
+        let dir = std::env::temp_dir().join(format!("ss-usercfg-prune-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for d in ["20200101", "20200202", "20200303", "20200404", "20200505"] {
+            fs::write(dir.join(format!("user.backup-{d}.cfg")), format!("old {d}")).unwrap();
+        }
+        fs::write(dir.join("user.backup-notes.cfg"), "not a dated backup").unwrap(); // never touched
+        fs::write(dir.join("USER.cfg"), "r_width = 1\r\n").unwrap(); // differs from the newest backup
+
+        manage_user_cfg(&dir, 3).unwrap();
+
+        let names: Vec<String> = list_backups(&dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names.len(), 3, "{names:?}");
+        assert!(names.contains(&format!("user.backup-{}.cfg", crate::log::local_date_compact())), "{names:?}");
+        assert!(names.contains(&"user.backup-20200505.cfg".to_string()), "{names:?}");
+        assert!(!names.contains(&"user.backup-20200101.cfg".to_string()), "{names:?}");
+        assert!(dir.join("user.backup-notes.cfg").exists());
+
+        // A higher limit keeps more; limit 1 keeps only the newest.
+        manage_user_cfg(&dir, 1).unwrap();
+        assert_eq!(list_backups(&dir).len(), 1);
         let _ = fs::remove_dir_all(&dir);
     }
 

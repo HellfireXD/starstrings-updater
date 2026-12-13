@@ -23,7 +23,10 @@ pub const MUTED_ID_BASE: i32 = 5000;
 
 const PERSONALIZE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 
+static EDIT_BRUSH: AtomicUsize = AtomicUsize::new(0);
+
 pub struct Palette {
+    pub edit: u32,
     pub bg: u32,
     pub fg: u32,
     pub muted: u32,
@@ -41,9 +44,9 @@ pub fn is_dark() -> bool {
 
 pub fn palette() -> Palette {
     if is_dark() {
-        Palette { bg: rgb(32, 32, 32), fg: rgb(238, 238, 238), muted: rgb(150, 150, 150), accent: rgb(0, 190, 240), track: rgb(60, 60, 60) }
+        Palette { edit: rgb(48, 48, 48), bg: rgb(32, 32, 32), fg: rgb(238, 238, 238), muted: rgb(150, 150, 150), accent: rgb(0, 190, 240), track: rgb(60, 60, 60) }
     } else {
-        Palette { bg: rgb(243, 243, 243), fg: rgb(24, 24, 24), muted: rgb(100, 100, 100), accent: rgb(0, 150, 200), track: rgb(216, 216, 216) }
+        Palette { edit: rgb(255, 255, 255), bg: rgb(243, 243, 243), fg: rgb(24, 24, 24), muted: rgb(100, 100, 100), accent: rgb(0, 150, 200), track: rgb(216, 216, 216) }
     }
 }
 
@@ -84,6 +87,7 @@ pub fn init() {
 
         InitCommonControlsEx(&InitCommonControlsEx { size: 8, icc: 0x20 }); // ICC_PROGRESS_CLASS
         BG_BRUSH.store(CreateSolidBrush(palette().bg) as usize, Ordering::Relaxed);
+        EDIT_BRUSH.store(CreateSolidBrush(palette().edit) as usize, Ordering::Relaxed);
         FONTS[FONT_UI].store(make_font(9, 400), Ordering::Relaxed);
         FONTS[FONT_BOLD].store(make_font(10, 700), Ordering::Relaxed);
         FONTS[FONT_TITLE].store(make_font(15, 700), Ordering::Relaxed);
@@ -94,6 +98,12 @@ pub fn init() {
 pub fn default_proc(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
     unsafe {
         match msg {
+            WM_CTLCOLOREDIT => {
+                let p = palette();
+                SetTextColor(wp as *mut c_void, p.fg);
+                SetBkColor(wp as *mut c_void, p.edit);
+                EDIT_BRUSH.load(Ordering::Relaxed) as isize
+            }
             WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
                 let p = palette();
                 let ctl = lp as Hwnd;
@@ -170,6 +180,8 @@ pub fn ctl(parent: Hwnd, class: &str, text: &str, style: u32, x: i32, y: i32, w:
         SendMessageW(hwnd, WM_SETFONT, FONTS[font].load(Ordering::Relaxed), 1);
         if is_dark() && class == "BUTTON" {
             SetWindowTheme(hwnd, wide("DarkMode_Explorer").as_ptr(), null());
+        } else if is_dark() && class == "EDIT" {
+            SetWindowTheme(hwnd, wide("DarkMode_CFD").as_ptr(), null());
         }
         hwnd
     }

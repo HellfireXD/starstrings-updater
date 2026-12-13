@@ -7,6 +7,9 @@ pub const ROOT: &str = "Software\\StarStringsUpdater";
 pub const DEFAULT_LAUNCHER: &str =
     "C:\\Program Files\\Roberts Space Industries\\RSI Launcher\\RSI Launcher.exe";
 
+pub const DEFAULT_MAX_BACKUPS: u32 = 3;
+pub const MAX_BACKUPS_LIMIT: u32 = 99;
+
 const REG_SZ: u32 = 1;
 const REG_DWORD: u32 = 4;
 const KEY_ALL_ACCESS: u32 = 0x000F_003F;
@@ -133,6 +136,22 @@ impl Config {
         }
     }
 
+    /// Read a DWORD value, writing the default if absent.
+    pub fn dword_or(&self, name: &str, default: u32) -> u32 {
+        match self.get_dword(name) {
+            Some(v) => v,
+            None => {
+                self.set_dword(name, default);
+                default
+            }
+        }
+    }
+
+    /// How many `user.backup-*.cfg` files to keep (1..=99, default 3).
+    pub fn max_backups(&self) -> usize {
+        self.dword_or("max_user_cfg_backups", DEFAULT_MAX_BACKUPS).clamp(1, MAX_BACKUPS_LIMIT) as usize
+    }
+
     /// Global settings, created with defaults on first run. `manage_user_cfg`
     /// is deliberately absent: until the user decides, the updater asks.
     pub fn init_defaults(&self) {
@@ -141,6 +160,7 @@ impl Config {
         self.str_or("asset_name", "StarStrings-LIVE.zip");
         self.str_or("rsi_launcher_exe", DEFAULT_LAUNCHER);
         self.bool_or("launch_after_run", true);
+        self.dword_or("max_user_cfg_backups", DEFAULT_MAX_BACKUPS);
     }
 }
 
