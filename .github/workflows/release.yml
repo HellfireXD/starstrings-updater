@@ -1,0 +1,56 @@
+name: Release
+
+# Push a tag such as v0.2 to build and publish a release:
+#   git tag v0.2 && git push origin v0.2
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  RUSTFLAGS: -D warnings
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build (release)
+        run: cargo build --release --locked
+
+      - name: Package
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item target/release/starstrings-updater.exe out/
+          $zip = "out/starstrings-updater-$env:TAG-windows-x64.zip"
+          Compress-Archive -Path target/release/starstrings-updater.exe, LICENSE, README.md -DestinationPath $zip
+          foreach ($f in "out/starstrings-updater.exe", $zip) {
+            $hash = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+            "$hash *$(Split-Path $f -Leaf)" | Set-Content -NoNewline "$f.sha256"
+          }
+          Get-ChildItem out | Select-Object Name, Length
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $files = Get-ChildItem out -File | ForEach-Object { $_.FullName }
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            # Release already exists (e.g. created by hand): just attach the files.
+            gh release upload $env:TAG $files --clobber
+          } else {
+            gh release create $env:TAG $files --title $env:TAG --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
