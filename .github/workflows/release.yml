@@ -26,16 +26,26 @@ jobs:
       - name: Build (release)
         run: cargo build --release --locked
 
+      # Keep the exact updater that the setup program is about to embed.
+      - name: Keep the updater build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item target/release/starstrings-updater.exe out/
+
+      # The setup program embeds the updater built above, so it comes second.
+      - name: Build setup (release)
+        run: cargo build --release --locked --features installer --bin starstrings-setup
+
       - name: Package
         shell: pwsh
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item target/release/starstrings-updater.exe out/
+          Copy-Item target/release/starstrings-setup.exe out/StarStrings-Updater-Setup.exe
           $zip = "out/starstrings-updater-$env:TAG-windows-x64.zip"
-          Compress-Archive -Path target/release/starstrings-updater.exe, LICENSE, README.md -DestinationPath $zip
-          foreach ($f in "out/starstrings-updater.exe", $zip) {
+          Compress-Archive -Path out/starstrings-updater.exe, LICENSE, README.md -DestinationPath $zip
+          foreach ($f in "out/StarStrings-Updater-Setup.exe", "out/starstrings-updater.exe", $zip) {
             $hash = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
             "$hash *$(Split-Path $f -Leaf)" | Set-Content -NoNewline "$f.sha256"
           }
@@ -45,6 +55,7 @@ jobs:
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
+            out/StarStrings-Updater-Setup.exe
             out/starstrings-updater.exe
             out/starstrings-updater-*.zip
 

@@ -24,9 +24,15 @@ jobs:
       - name: Build (release)
         run: cargo build --release --locked
 
+      # The setup program embeds the updater built above.
+      - name: Build setup (release)
+        run: cargo build --release --locked --features installer --bin starstrings-setup
+
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
           name: starstrings-updater
-          path: target/release/starstrings-updater.exe
+          path: |
+            target/release/starstrings-updater.exe
+            target/release/starstrings-setup.exe
           if-no-files-found: error

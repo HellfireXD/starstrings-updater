@@ -65,7 +65,8 @@ fn block(key: &str, value_len: u16, wtype: u16, value: &[u8], children: &[Vec<u8
     b
 }
 
-fn version_info(version: &str) -> Vec<u8> {
+/// `app` = (file description, internal name, original file name).
+fn version_info(version: &str, app: (&str, &str, &str)) -> Vec<u8> {
     let parts: Vec<u32> = version.split('.').map(|p| p.parse().unwrap_or(0)).collect();
     let (maj, min, pat) = (parts.first().copied().unwrap_or(0), parts.get(1).copied().unwrap_or(0), parts.get(2).copied().unwrap_or(0));
     let (ms, ls) = (maj << 16 | min, pat << 16);
@@ -82,11 +83,11 @@ fn version_info(version: &str) -> Vec<u8> {
     let full = format!("{maj}.{min}.{pat}.0");
     let strings = vec![
         text("CompanyName", "HellfireXD"),
-        text("FileDescription", "StarStrings Updater"),
+        text("FileDescription", app.0),
         text("FileVersion", &full),
-        text("InternalName", "starstrings-updater"),
+        text("InternalName", app.1),
         text("LegalCopyright", "Licensed under GPL-2.0"),
-        text("OriginalFilename", "starstrings-updater.exe"),
+        text("OriginalFilename", app.2),
         text("ProductName", "StarStrings Updater"),
         text("ProductVersion", version),
     ];
@@ -97,7 +98,7 @@ fn version_info(version: &str) -> Vec<u8> {
     block("VS_VERSION_INFO", 52, 0, &fixed, &[string_file_info, var_file_info])
 }
 
-fn manifest(version: &str) -> String {
+fn manifest(version: &str, identity: &str, description: &str) -> String {
     let parts: Vec<&str> = version.split('.').collect();
     let four = format!(
         "{}.{}.{}.0",
@@ -108,8 +109,8 @@ fn manifest(version: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="HellfireXD.StarStringsUpdater" version="{four}" processorArchitecture="*"/>
-  <description>StarStrings Updater</description>
+  <assemblyIdentity type="win32" name="{identity}" version="{four}" processorArchitecture="*"/>
+  <description>{description}</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
@@ -139,20 +140,9 @@ fn manifest(version: &str) -> String {
     )
 }
 
-fn main() {
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=assets/icon.ico");
-
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
-        || env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
-    {
-        return;
-    }
-    let version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".into());
-
-    let ico = fs::read("assets/icon.ico").expect("assets/icon.ico is missing");
-    assert!(ico.len() >= 6 && u16_at(&ico, 2) == 1, "assets/icon.ico is not an icon file");
-    let count = u16_at(&ico, 4) as usize;
+/// Build a `.res` image: icon, version information and manifest.
+fn build_res(ico: &[u8], version: &str, app: (&str, &str, &str), identity: &str) -> Vec<u8> {
+    let count = u16_at(ico, 4) as usize;
 
     // Empty leading resource required by the .res format.
     let mut res = Vec::new();
@@ -168,18 +158,50 @@ fn main() {
     group.extend_from_slice(&(count as u16).to_le_bytes());
     for n in 0..count {
         let e = 6 + n * 16;
-        let size = u32_at(&ico, e + 8) as usize;
-        let offset = u32_at(&ico, e + 12) as usize;
+        let size = u32_at(ico, e + 8) as usize;
+        let offset = u32_at(ico, e + 12) as usize;
         let icon_id = (n + 1) as u16;
         push_resource(&mut res, RT_ICON, icon_id, &ico[offset..offset + size]);
         group.extend_from_slice(&ico[e..e + 12]); // width, height, colors, reserved, planes, bits, size
         group.extend_from_slice(&icon_id.to_le_bytes());
     }
     push_resource(&mut res, RT_GROUP_ICON, 1, &group);
-    push_resource(&mut res, RT_VERSION, 1, &version_info(&version));
-    push_resource(&mut res, RT_MANIFEST, 1, manifest(&version).as_bytes());
+    push_resource(&mut res, RT_VERSION, 1, &version_info(version, app));
+    push_resource(&mut res, RT_MANIFEST, 1, manifest(version, identity, app.0).as_bytes());
+    res
+}
 
-    let path = PathBuf::from(env::var("OUT_DIR").unwrap()).join("resources.res");
-    fs::write(&path, res).unwrap();
-    println!("cargo:rustc-link-arg-bins={}", path.display());
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=assets/icon.ico");
+
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
+        || env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
+    {
+        return;
+    }
+    let version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".into());
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+
+    let ico = fs::read("assets/icon.ico").expect("assets/icon.ico is missing");
+    assert!(ico.len() >= 6 && u16_at(&ico, 2) == 1, "assets/icon.ico is not an icon file");
+
+    let apps = [
+        ("starstrings-updater", ("StarStrings Updater", "starstrings-updater", "starstrings-updater.exe"), "HellfireXD.StarStringsUpdater"),
+        ("starstrings-setup", ("StarStrings Updater Setup", "starstrings-setup", "starstrings-setup.exe"), "HellfireXD.StarStringsSetup"),
+    ];
+    for (bin, app, identity) in apps {
+        let path = out.join(format!("{bin}.res"));
+        fs::write(&path, build_res(&ico, &version, app, identity)).unwrap();
+        println!("cargo:rustc-link-arg-bin={bin}={}", path.display());
+    }
+
+    // The setup program embeds the updater built earlier in the same profile
+    // directory (target/<profile>/starstrings-updater.exe). Build the updater
+    // first, then `cargo build --release --features installer --bin starstrings-setup`.
+    // OUT_DIR is somewhere below <profile dir>/build/.
+    if let Some(profile_dir) = out.ancestors().find(|p| p.file_name().map(|n| n == "build").unwrap_or(false)).and_then(|b| b.parent()) {
+        let exe = profile_dir.join("starstrings-updater.exe");
+        println!("cargo:rustc-env=UPDATER_EXE={}", exe.display());
+    }
 }

@@ -85,9 +85,41 @@ pub struct SystemTime {
     pub millis: u16,
 }
 
+#[repr(C)]
+pub struct ShellExecuteInfoW {
+    pub size: u32,
+    pub mask: u32,
+    pub hwnd: Hwnd,
+    pub verb: *const u16,
+    pub file: *const u16,
+    pub parameters: *const u16,
+    pub directory: *const u16,
+    pub show: i32,
+    pub inst_app: Hinst,
+    pub id_list: *mut c_void,
+    pub class: *const u16,
+    pub hkey_class: Hkey,
+    pub hot_key: u32,
+    pub icon_or_monitor: *mut c_void,
+    pub process: *mut c_void,
+}
+
+#[repr(C)]
+pub struct Guid {
+    pub d1: u32,
+    pub d2: u16,
+    pub d3: u16,
+    pub d4: [u8; 8],
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     pub fn GetLocalTime(st: *mut SystemTime);
+    pub fn GetCurrentProcess() -> *mut c_void;
+    pub fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+    pub fn GetExitCodeProcess(handle: *mut c_void, code: *mut u32) -> i32;
+    pub fn CloseHandle(handle: *mut c_void) -> i32;
+    pub fn GetLastError() -> u32;
     pub fn GetModuleHandleW(name: *const u16) -> Hinst;
     pub fn LoadLibraryW(name: *const u16) -> *mut c_void;
     pub fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
@@ -113,6 +145,8 @@ extern "system" {
     pub fn ShowWindow(hwnd: Hwnd, cmd: i32) -> i32;
     pub fn UpdateWindow(hwnd: Hwnd) -> i32;
     pub fn GetMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32) -> i32;
+    pub fn PeekMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32, remove: u32) -> i32;
+    pub fn IsWindowEnabled(hwnd: Hwnd) -> i32;
     pub fn TranslateMessage(msg: *const Msg) -> i32;
     pub fn DispatchMessageW(msg: *const Msg) -> isize;
     pub fn DefWindowProcW(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize;
@@ -181,6 +215,8 @@ extern "system" {
 extern "system" {
     pub fn SHBrowseForFolderW(bi: *mut BrowseInfoW) -> *mut c_void;
     pub fn SHGetPathFromIDListW(pidl: *mut c_void, path: *mut u16) -> i32;
+    pub fn SHGetFolderPathW(owner: Hwnd, csidl: i32, token: *mut c_void, flags: u32, path: *mut u16) -> i32;
+    pub fn ShellExecuteExW(info: *mut ShellExecuteInfoW) -> i32;
 }
 
 #[link(name = "ole32")]
@@ -188,6 +224,7 @@ extern "system" {
     pub fn CoInitializeEx(reserved: *const c_void, flags: u32) -> i32;
     pub fn CoUninitialize();
     pub fn CoTaskMemFree(ptr: *mut c_void);
+    pub fn CoCreateInstance(clsid: *const Guid, outer: *mut c_void, ctx: u32, iid: *const Guid, out: *mut *mut c_void) -> i32;
 }
 
 #[link(name = "advapi32")]
@@ -221,6 +258,10 @@ extern "system" {
     ) -> i32;
     pub fn RegDeleteValueW(key: Hkey, name: *const u16) -> i32;
     pub fn RegCloseKey(key: Hkey) -> i32;
+    pub fn RegOpenKeyExW(key: Hkey, subkey: *const u16, options: u32, sam: u32, result: *mut Hkey) -> i32;
+    pub fn RegDeleteTreeW(key: Hkey, subkey: *const u16) -> i32;
+    pub fn OpenProcessToken(process: *mut c_void, access: u32, token: *mut *mut c_void) -> i32;
+    pub fn GetTokenInformation(token: *mut c_void, class: u32, info: *mut c_void, len: u32, ret_len: *mut u32) -> i32;
 }
 
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -258,6 +299,12 @@ pub const WS_EX_TOPMOST: u32 = 0x0000_0008;
 pub const BS_PUSHBUTTON: u32 = 0;
 pub const BS_DEFPUSHBUTTON: u32 = 1;
 pub const BS_AUTOCHECKBOX: u32 = 3;
+pub const BS_AUTORADIOBUTTON: u32 = 9;
+pub const WS_GROUP: u32 = 0x0002_0000;
+pub const MB_RETRYCANCEL: u32 = 5;
+pub const IDRETRY: i32 = 4;
+pub const SW_HIDE: i32 = 0;
+pub const SW_SHOW: i32 = 5;
 pub const BS_AUTO3STATE: u32 = 6;
 pub const SS_ICON: u32 = 0x0003;
 pub const SS_NOPREFIX: u32 = 0x0080;

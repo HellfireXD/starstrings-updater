@@ -16,11 +16,12 @@ A small, standalone Windows tool that keeps the [StarStrings](https://github.com
 
 ## Download and use
 
-1. Download `starstrings-updater.exe` (or the `.zip`) from the [latest release](https://github.com/HellfireXD/starstrings-updater/releases/latest). Each file has a matching `.sha256` you can check it against. From v0.2.3 onward, releases also carry a signed [build attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) proving the file was built by this repository's workflow; check it with `gh attestation verify starstrings-updater.exe --repo HellfireXD/starstrings-updater`. The exe itself is not code-signed yet, so Windows SmartScreen may warn on first run. Code signing is planned for a future release; until then, the checksums and attestation above are the way to confirm a download is genuine.
-2. Put the exe anywhere and run it. Use it instead of starting the RSI Launcher directly: it updates StarStrings first, then opens the launcher for you.
-3. The first time, it may ask for your Star Citizen folder and whether it may set `g_language = english` in `USER.cfg`.
+1. Download `StarStrings-Updater-Setup.exe` (recommended) or the portable `starstrings-updater.exe` (or the `.zip`) from the [latest release](https://github.com/HellfireXD/starstrings-updater/releases/latest). Each file has a matching `.sha256` you can check it against. From v0.2.3 onward, releases also carry a signed [build attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) proving the file was built by this repository's workflow; check it with `gh attestation verify StarStrings-Updater-Setup.exe --repo HellfireXD/starstrings-updater`. The exe itself is not code-signed yet, so Windows SmartScreen may warn on first run. Code signing is planned for a future release; until then, the checksums and attestation above are the way to confirm a download is genuine.
+2. Run the setup. It installs for you only by default (no administrator permission), or for all users if you choose that. It adds two Start Menu shortcuts, **StarStrings Updater** and **StarStrings Updater Settings**, and an entry in Windows **Apps & features**. Or skip the setup: the portable exe runs from anywhere.
+3. Start **StarStrings Updater** from the Start Menu instead of starting the RSI Launcher directly: it updates StarStrings first, then opens the launcher for you.
+4. The first time, it may ask for your Star Citizen folder and whether it may set `g_language = english` in `USER.cfg`.
 
-Requires Windows 10 (version 1607) or newer. Nothing needs installing. It uses the `curl.exe` and `tar.exe` that come with Windows. The exe is not code-signed, so Windows SmartScreen may warn the first time you run it.
+Requires Windows 10 (version 1607) or newer. It uses the `curl.exe` and `tar.exe` that come with Windows. The exe is not code-signed, so Windows SmartScreen may warn the first time you run it.
 
 ## Credits
 
@@ -59,9 +60,19 @@ If anything fails, it shows a short message and still launches the RSI Launcher.
 
 The windows follow your Windows light/dark setting and are DPI aware.
 
+## Installing, updating and uninstalling
+
+`StarStrings-Updater-Setup.exe` does all three. It opens with an **Install / Update** or **Uninstall** choice.
+
+- **Install** goes to `%LOCALAPPDATA%\Programs\StarStrings Updater` for just you, or `C:\Program Files\StarStrings Updater` for all users (Windows asks for administrator permission). You can pick another folder, and tick **Create a desktop shortcut** if you want one (off by default).
+- **Update**: run a newer setup over an existing install. It finds the existing install, keeps its folder and who it is installed for, replaces the program and updates the version shown in Apps & features. If the updater is running it asks you to close it first.
+- **Uninstall** (from the setup, or from Apps & features) removes the program, the Start Menu shortcuts, the updater's settings in the registry and its log. Two extra choices are **off by default** and so are left alone: removing the StarStrings files from your Star Citizen folders, and deleting your archived `USER.cfg` backups.
+
+Settings are stored per Windows user, so an all-users install keeps each person's own settings; an all-users uninstall can only remove the settings of the user who runs it.
+
 ## Settings window
 
-Hold **Shift** while starting the updater to open the settings window instead of running straight away. Changes are saved as you make them. For each of LIVE, PTU and EPTU it shows the folder and what is installed, and offers:
+Hold **Shift** while starting the updater, or use the **StarStrings Updater Settings** Start Menu shortcut (it starts the exe with `/settings`), to open the settings window instead of running straight away. Changes are saved as you make them. For each of LIVE, PTU and EPTU it shows the folder and what is installed, and offers:
 
 - **Browse...** to choose the folder yourself.
 - **Enable / Disable.** Disable turns the localization off for that environment: the installed files are renamed to `*.disabled` so the game uses its stock strings, and the updater skips it. Enable puts them back.
@@ -103,9 +114,10 @@ Requires a Rust toolchain with the MSVC target on Windows. There are no crate de
 ```
 cargo build --release
 cargo test
+cargo build --release --features installer --bin starstrings-setup
 ```
 
-The executable is `target\release\starstrings-updater.exe`. `build.rs` embeds the icon, version information and application manifest (visual styles, DPI awareness) into it using only `std`, so no resource compiler is needed.
+The updater is `target\release\starstrings-updater.exe`. The setup program embeds that exe, so build the updater first, then the setup (`target\release\starstrings-setup.exe`); a plain `cargo build --release` builds only the updater. `build.rs` embeds the icon, version information and application manifest (visual styles, DPI awareness) into it using only `std`, so no resource compiler is needed.
 
 ## Releases
 

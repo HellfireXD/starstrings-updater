@@ -10,7 +10,12 @@ pub const DEFAULT_LAUNCHER: &str =
 pub const DEFAULT_MAX_BACKUPS: u32 = 6;
 pub const MAX_BACKUPS_LIMIT: u32 = 99;
 
+pub const HKCU: isize = 0x8000_0001u32 as i32 as isize;
+#[allow(dead_code)] // used by the setup program
+pub const HKLM: isize = 0x8000_0002u32 as i32 as isize;
+
 const REG_SZ: u32 = 1;
+const KEY_READ: u32 = 0x0002_0019;
 const REG_DWORD: u32 = 4;
 const KEY_ALL_ACCESS: u32 = 0x000F_003F;
 
@@ -20,12 +25,17 @@ pub struct Config(Hkey);
 
 impl Config {
     pub fn open(subkey: &str) -> Config {
+        Config::open_in(HKCU, subkey)
+    }
+
+    /// Open (creating if needed) a key under `HKCU` or `HKLM`.
+    pub fn open_in(root: isize, subkey: &str) -> Config {
         let mut key: Hkey = null_mut();
         let mut disp = 0u32;
         let sub = wide(subkey);
         let rc = unsafe {
             RegCreateKeyExW(
-                0x8000_0001u32 as i32 as isize as Hkey, // HKEY_CURRENT_USER
+                root as Hkey,
                 sub.as_ptr(),
                 0,
                 null(),
@@ -44,6 +54,32 @@ impl Config {
 
     pub fn root() -> Config {
         Config::open(ROOT)
+    }
+
+    /// Open an existing key for reading only. It is never created; if it is
+    /// missing the handle is null and every read returns nothing.
+    pub fn open_read(root: isize, subkey: &str) -> Config {
+        let mut key: Hkey = null_mut();
+        let sub = wide(subkey);
+        let rc = unsafe { RegOpenKeyExW(root as Hkey, sub.as_ptr(), 0, KEY_READ, &mut key) };
+        if rc != 0 {
+            key = null_mut();
+        }
+        Config(key)
+    }
+
+    /// Delete a key and everything under it. True if it is gone afterwards.
+    #[allow(dead_code)] // used by the setup program
+    pub fn delete_tree(root: isize, subkey: &str) -> bool {
+        let sub = wide(subkey);
+        let rc = unsafe { RegDeleteTreeW(root as Hkey, sub.as_ptr()) };
+        rc == 0 || rc == 2 // ERROR_FILE_NOT_FOUND: nothing to delete
+    }
+
+    /// False if the key could not be opened (so writes would be ignored).
+    #[allow(dead_code)] // used by the setup program
+    pub fn is_open(&self) -> bool {
+        !self.0.is_null()
     }
 
     pub fn get_str(&self, name: &str) -> Option<String> {
@@ -157,6 +193,7 @@ impl Config {
     pub fn init_defaults(&self) {
         self.str_or("repo_owner", "MrKraken");
         self.str_or("repo_name", "StarStrings");
+        self.str_or("theme", "auto");
         self.str_or("asset_name", "StarStrings-LIVE.zip");
         self.str_or("rsi_launcher_exe", DEFAULT_LAUNCHER);
         self.bool_or("launch_after_run", true);

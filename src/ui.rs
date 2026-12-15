@@ -1,7 +1,7 @@
 //! Shared Win32 UI plumbing: DPI scaling, light/dark theme, fonts, windows and
 //! controls.
 
-use crate::config::Config;
+use crate::config::{Config, HKCU, ROOT};
 use crate::ffi::*;
 use crate::log::log;
 use std::ffi::c_void;
@@ -66,8 +66,10 @@ fn make_font(points: i32, weight: i32) -> usize {
 pub fn init() {
     unsafe {
         DPI.store((GetDpiForSystem() as i32).max(96), Ordering::Relaxed);
-        // `theme` = auto (follow Windows, the default) | dark | light
-        let dark = match Config::root().str_or("theme", "auto").trim().to_ascii_lowercase().as_str() {
+        // `theme` = auto (follow Windows, the default) | dark | light. Read without
+        // creating the settings key, so merely opening a window leaves no trace.
+        let theme = Config::open_read(HKCU, ROOT).get_str("theme").unwrap_or_default();
+        let dark = match theme.trim().to_ascii_lowercase().as_str() {
             "dark" => true,
             "light" => false,
             _ => Config::open(PERSONALIZE).get_dword("AppsUseLightTheme") == Some(0),

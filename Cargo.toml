@@ -4,6 +4,21 @@ version = "0.2.3"
 edition = "2021"
 license = "GPL-2.0-only"
 
+[[bin]]
+name = "starstrings-updater"
+path = "src/main.rs"
+
+# The installer embeds the updater, so it is built second and only on request:
+#   cargo build --release
+#   cargo build --release --features installer --bin starstrings-setup
+[[bin]]
+name = "starstrings-setup"
+path = "src/setup/main.rs"
+required-features = ["installer"]
+
+[features]
+installer = []
+
 [dependencies]
 
 [profile.release]
