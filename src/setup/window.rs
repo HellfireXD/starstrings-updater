@@ -4,7 +4,7 @@ use crate::detect;
 use crate::ffi::*;
 use crate::install::{self, Existing, Scope, APP_EXE, APP_NAME, UNINSTALL_EXE};
 use crate::process;
-use crate::ui::{self, ctl, message_box, set_text, FONT_BOLD, FONT_TITLE, FONT_UI, MUTED_ID_BASE};
+use crate::ui::{self, ctl, message_box, set_text, FONT_TITLE, FONT_UI, MUTED_ID_BASE};
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::sync::Mutex;
@@ -258,8 +258,8 @@ pub fn run() {
     ctl(hwnd, "STATIC", "StarStrings Updater Setup", SS_NOPREFIX, 80, 12, 440, 28, 10, FONT_TITLE);
     ctl(hwnd, "STATIC", &subtitle, SS_NOPREFIX, 80, 42, 440, 18, MUTED_ID_BASE + 1, FONT_UI);
 
-    ctl(hwnd, "BUTTON", if installed { "Update" } else { "Install" }, WS_TABSTOP | WS_GROUP | BS_AUTORADIOBUTTON, 20, 82, 200, 22, ID_MODE_INSTALL, FONT_BOLD);
-    ctl(hwnd, "BUTTON", "Uninstall", WS_TABSTOP | BS_AUTORADIOBUTTON, 240, 82, 200, 22, ID_MODE_UNINSTALL, FONT_BOLD);
+    ctl(hwnd, "BUTTON", if installed { "Update" } else { "Install" }, WS_TABSTOP | WS_GROUP | BS_AUTORADIOBUTTON, 20, 82, 200, 22, ID_MODE_INSTALL, FONT_UI);
+    ctl(hwnd, "BUTTON", "Uninstall", WS_TABSTOP | BS_AUTORADIOBUTTON, 240, 82, 200, 22, ID_MODE_UNINSTALL, FONT_UI);
 
     // Install / update
     ctl(hwnd, "STATIC", "Install for:", SS_NOPREFIX, 20, 120, 400, 18, ID_LBL_FOR, FONT_UI);

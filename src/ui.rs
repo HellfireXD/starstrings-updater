@@ -180,7 +180,11 @@ pub fn ctl(parent: Hwnd, class: &str, text: &str, style: u32, x: i32, y: i32, w:
             parent, id as isize as *mut c_void, GetModuleHandleW(null()), null_mut(),
         );
         SendMessageW(hwnd, WM_SETFONT, FONTS[font].load(Ordering::Relaxed), 1);
-        if is_dark() && class == "BUTTON" {
+        if is_dark() && class == "BUTTON" && style & 0xF == BS_AUTORADIOBUTTON {
+            // The dark button theme leaves radio-button text black; without a
+            // visual style the text takes the colour from WM_CTLCOLORBTN.
+            SetWindowTheme(hwnd, wide("").as_ptr(), wide("").as_ptr());
+        } else if is_dark() && class == "BUTTON" {
             SetWindowTheme(hwnd, wide("DarkMode_Explorer").as_ptr(), null());
         } else if is_dark() && class == "EDIT" {
             SetWindowTheme(hwnd, wide("DarkMode_CFD").as_ptr(), null());
