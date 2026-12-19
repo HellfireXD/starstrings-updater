@@ -6,7 +6,7 @@ use crate::detect;
 use crate::env::{migrate_legacy, Env};
 use crate::ffi::*;
 use crate::github::{self, Asset, Release};
-use crate::log::{log, unix_now};
+use crate::log::{log, parse_utc, unix_now};
 use crate::prompt::decide_user_cfg;
 use crate::sha256::sha256_file;
 use crate::ui::{set_status, Ui};
@@ -19,10 +19,21 @@ use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
+/// What happened to one environment. `Updated` and `UpToDate` carry the name
+/// of the release, for the summary.
 enum Outcome {
-    UpToDate,
-    Updated,
+    UpToDate(String),
+    Updated(String),
     Failed(String),
+}
+
+/// The release and package chosen for one environment.
+struct Pick<'a> {
+    rel: &'a Release,
+    asset: &'a Asset,
+    /// Shown in the summary: the release name, plus "(LIVE build)" if the
+    /// LIVE package is being used in a PTU or EPTU folder.
+    label: String,
 }
 
 fn pause(ms: u64) {
@@ -147,20 +158,15 @@ fn install(
 #[allow(clippy::too_many_arguments)]
 fn process_env(
     ui: Ui,
-    root: &Config,
     env: &Env,
     dir: &Path,
-    rel: &Release,
+    pick: &Pick,
     manage: Option<usize>,
     tmp_base: &Path,
     lo: i32,
     hi: i32,
 ) -> Outcome {
-    // StarStrings publishes a single package; every environment installs it.
-    let want = root.str_or("asset_name", "StarStrings-LIVE.zip");
-    let Some(asset) = rel.assets.iter().find(|a| a.name.eq_ignore_ascii_case(&want)) else {
-        return Outcome::Failed(format!("release {} has no {want} package", rel.name));
-    };
+    let (rel, asset) = (pick.rel, pick.asset);
     if is_up_to_date(env, dir, asset) {
         if let Some(keep) = manage {
             if let Err(e) = manage_user_cfg(dir, usercfg::archive_dir(env.name).as_deref(), keep) {
@@ -168,13 +174,13 @@ fn process_env(
             }
         }
         set_status(ui, &format!("{} is up to date.", env.name), hi);
-        return Outcome::UpToDate;
+        return Outcome::UpToDate(pick.label.clone());
     }
     let tmp = tmp_base.join(env.name);
     let result = install(ui, env, dir, &rel.name, asset, tmp_base, &tmp, manage, lo, hi);
     let _ = fs::remove_dir_all(&tmp);
     match result {
-        Ok(()) => Outcome::Updated,
+        Ok(()) => Outcome::Updated(pick.label.clone()),
         Err(e) => Outcome::Failed(e),
     }
 }
@@ -208,12 +214,83 @@ fn launch(root: &Config) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| format!("could not start RSI Launcher: {e}"))
 }
 
-fn summarize(results: &[(&str, Outcome)], release_name: &str) -> String {
+fn find_asset<'a>(rel: &'a Release, name: &str) -> Option<&'a Asset> {
+    rel.assets.iter().find(|a| a.name.eq_ignore_ascii_case(name))
+}
+
+/// One environment's StarStrings build: does its release (tag) exist with the
+/// package in it, and when was it published (unix time, 0 = unknown)?
+#[derive(Clone, Copy)]
+struct Cand {
+    available: bool,
+    published: i64,
+}
+
+/// A build more than this much older than the next lower environment's is
+/// considered stale (that environment has moved on).
+const STALE_SECS: i64 = 7 * 24 * 3600;
+
+/// The most recently published available build. Ties go to the lower environment.
+fn newest(c: &[Cand]) -> Option<usize> {
+    (0..c.len()).filter(|&i| c[i].available).max_by_key(|&i| (c[i].published, std::cmp::Reverse(i)))
+}
+
+/// Which build environment `me` installs. `c` holds the builds in environment
+/// order (LIVE, PTU, EPTU); an environment never takes a build from a higher one.
+///
+/// - `forced_live` (the `use_live_build` setting) always means the LIVE build.
+/// - Otherwise the build with the environment's own tag is used...
+/// - ...unless it is more than a week older than the newest lower environment's
+///   build, or it does not exist; then the most recent build is used.
+fn choose(me: usize, forced_live: bool, c: &[Cand]) -> Option<usize> {
+    if forced_live {
+        return c[0].available.then_some(0);
+    }
+    let own = c[me];
+    if own.available {
+        let stale = newest(&c[..me]).map(|l| c[l].published).is_some_and(|lower| own.published > 0 && lower > 0 && lower - own.published > STALE_SECS);
+        if !stale {
+            return Some(me);
+        }
+    }
+    newest(&c[..=me])
+}
+
+/// Decide, for each environment, which StarStrings release and package it
+/// installs (see [`choose`]). StarStrings keeps one release per build under a
+/// fixed tag: `latest` (LIVE) and `latest-ptu` (PTU); no EPTU build exists today.
+fn plan<'a>(envs: &[Env], targets: &[(&Env, PathBuf)], releases: &'a [Release]) -> Vec<Result<Pick<'a>, String>> {
+    let found: Vec<Option<(&Release, &Asset)>> = envs
+        .iter()
+        .map(|e| {
+            let rel = releases.iter().find(|r| r.tag.eq_ignore_ascii_case(&e.release_tag()))?;
+            Some((rel, find_asset(rel, &e.asset_name())?))
+        })
+        .collect();
+    let cands: Vec<Cand> = found
+        .iter()
+        .map(|f| Cand { available: f.is_some(), published: f.and_then(|(r, _)| parse_utc(&r.published)).unwrap_or(0) })
+        .collect();
+
+    targets
+        .iter()
+        .map(|(env, _)| {
+            let me = envs.iter().position(|e| e.name == env.name).unwrap_or(0);
+            let j = choose(me, env.use_live_build(), &cands).ok_or_else(|| {
+                format!("no StarStrings release with a {} package was found (tag {})", env.asset_name(), env.release_tag())
+            })?;
+            let (rel, asset) = found[j].expect("a chosen build is available");
+            let label = if j == me { rel.name.clone() } else { format!("{} - {} build", rel.name, envs[j].name) };
+            Ok(Pick { rel, asset, label })
+        })
+        .collect()
+}
+fn summarize(results: &[(&str, Outcome)]) -> String {
     results
         .iter()
         .map(|(env, outcome)| match outcome {
-            Outcome::Updated => format!("{env} updated to {release_name}"),
-            Outcome::UpToDate => format!("{env} is up to date ({release_name})"),
+            Outcome::Updated(name) => format!("{env} updated to {name}"),
+            Outcome::UpToDate(name) => format!("{env} is up to date ({name})"),
             Outcome::Failed(e) => format!("{env}: {}", short_err(e)),
         })
         .collect::<Vec<_>>()
@@ -231,7 +308,6 @@ pub fn run(ui: Ui) {
 
     let enabled: Vec<&Env> = envs.iter().filter(|e| e.enabled()).collect();
     let mut results: Vec<(&str, Outcome)> = Vec::new();
-    let mut release_name = String::new();
 
     if enabled.is_empty() {
         set_status(ui, "No environments are enabled. Hold Shift while starting to open settings.", -1);
@@ -247,28 +323,27 @@ pub fn run(ui: Ui) {
         if !targets.is_empty() {
             let manage = decide_user_cfg(ui, &root).then(|| root.max_backups());
             set_status(ui, "Checking GitHub for updates...", 15);
-            match github::fetch_release(&root) {
-                Err(e) => {
-                    for (env, _) in &targets {
-                        results.push((env.name, Outcome::Failed(e.clone())));
-                    }
-                }
-                Ok(rel) => {
-                    let tmp = std::env::temp_dir().join(format!("StarStringsUpdater-{}-{}", std::process::id(), unix_now()));
-                    let n = targets.len() as i32;
-                    for (i, (env, dir)) in targets.iter().enumerate() {
-                        let (lo, hi) = (15 + 80 * i as i32 / n, 15 + 80 * (i as i32 + 1) / n);
-                        results.push((env.name, process_env(ui, &root, env, dir, &rel, manage, &tmp, lo, hi)));
-                    }
-                    let _ = fs::remove_dir_all(&tmp);
-                    release_name = rel.name;
-                }
+            let fetched = github::fetch_releases(&root);
+            let picks = match &fetched {
+                Ok(list) => plan(&envs, &targets, list),
+                Err(e) => targets.iter().map(|_| Err(e.clone())).collect(),
+            };
+            let tmp = std::env::temp_dir().join(format!("StarStringsUpdater-{}-{}", std::process::id(), unix_now()));
+            let n = targets.len() as i32;
+            for (i, ((env, dir), pick)) in targets.iter().zip(&picks).enumerate() {
+                let (lo, hi) = (15 + 80 * i as i32 / n, 15 + 80 * (i as i32 + 1) / n);
+                let outcome = match pick {
+                    Ok(p) => process_env(ui, env, dir, p, manage, &tmp, lo, hi),
+                    Err(e) => Outcome::Failed(e.clone()),
+                };
+                results.push((env.name, outcome));
             }
+            let _ = fs::remove_dir_all(&tmp);
         }
     }
 
     if !results.is_empty() {
-        let summary = summarize(&results, &release_name);
+        let summary = summarize(&results);
         let failed = results.iter().any(|(_, o)| matches!(o, Outcome::Failed(_)));
         set_status(ui, &summary, 95);
         pause(if failed { 3500 } else { 1500 });
@@ -286,5 +361,63 @@ pub fn run(ui: Ui) {
     } else {
         set_status(ui, "Done.", 100);
         pause(600);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DAY: i64 = 24 * 3600;
+    // LIVE, PTU, EPTU
+    fn c(available: bool, days_ago: i64) -> Cand {
+        Cand { available, published: 100 * DAY - days_ago * DAY }
+    }
+
+    #[test]
+    fn live_and_ptu_use_their_own_tag() {
+        let all = [c(true, 0), c(true, 1), c(false, 0)];
+        assert_eq!(choose(0, false, &all), Some(0));
+        assert_eq!(choose(1, false, &all), Some(1));
+    }
+
+    #[test]
+    fn eptu_without_its_own_tag_takes_the_most_recent() {
+        assert_eq!(choose(2, false, &[c(true, 0), c(true, 1), c(false, 0)]), Some(0)); // LIVE is newer
+        assert_eq!(choose(2, false, &[c(true, 3), c(true, 1), c(false, 0)]), Some(1)); // PTU is newer
+        assert_eq!(choose(2, false, &[c(true, 3), c(false, 0), c(false, 0)]), Some(0)); // only LIVE exists
+    }
+
+    #[test]
+    fn a_tag_more_than_a_week_behind_the_lower_one_falls_back() {
+        // PTU is 8 days older than LIVE: use the most recent (LIVE).
+        assert_eq!(choose(1, false, &[c(true, 0), c(true, 8), c(false, 0)]), Some(0));
+        // exactly 7 days older is still fine
+        assert_eq!(choose(1, false, &[c(true, 0), c(true, 7), c(false, 0)]), Some(1));
+        // an EPTU tag compares against the newest lower tag (PTU here)
+        assert_eq!(choose(2, false, &[c(true, 0), c(true, 1), c(true, 20)]), Some(0));
+        assert_eq!(choose(2, false, &[c(true, 5), c(true, 1), c(true, 4)]), Some(2)); // 3 days behind PTU: fine
+        // an own tag that is NEWER than the lower one is never stale
+        assert_eq!(choose(1, false, &[c(true, 30), c(true, 0), c(false, 0)]), Some(1));
+    }
+
+    #[test]
+    fn missing_or_unknown_cases() {
+        // own tag missing: most recent of LIVE and PTU
+        assert_eq!(choose(1, false, &[c(true, 0), c(false, 0), c(false, 0)]), Some(0));
+        // nothing at all
+        assert_eq!(choose(1, false, &[c(false, 0), c(false, 0), c(false, 0)]), None);
+        // unknown dates are never "stale"
+        let unknown = Cand { available: true, published: 0 };
+        assert_eq!(choose(1, false, &[c(true, 0), unknown, c(false, 0)]), Some(1));
+        // a PTU environment never takes an EPTU build
+        assert_eq!(choose(1, false, &[c(false, 0), c(false, 0), c(true, 0)]), None);
+    }
+
+    #[test]
+    fn use_live_build_forces_live() {
+        assert_eq!(choose(1, true, &[c(true, 30), c(true, 0), c(true, 0)]), Some(0));
+        assert_eq!(choose(2, true, &[c(true, 30), c(true, 0), c(true, 0)]), Some(0));
+        assert_eq!(choose(1, true, &[c(false, 0), c(true, 0), c(true, 0)]), None);
     }
 }

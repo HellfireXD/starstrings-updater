@@ -22,7 +22,11 @@ pub struct Asset {
 }
 
 pub struct Release {
+    /// The git tag the release is published under, e.g. `latest-ptu`.
+    pub tag: String,
     pub name: String,
+    /// When the release was published (ISO 8601, UTC), e.g. `2026-12-19T01:05:40Z`.
+    pub published: String,
     pub assets: Vec<Asset>,
 }
 
@@ -64,37 +68,44 @@ fn curl_text(url: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-pub fn fetch_release(root: &Config) -> Result<Release, String> {
-    let owner = root.str_or("repo_owner", "MrKraken");
-    let repo = root.str_or("repo_name", "StarStrings");
-    let body = curl_text(&format!("https://api.github.com/repos/{owner}/{repo}/releases/latest"))?;
-
-    let mut name = obj_get(&body, "name").map(json_string).unwrap_or_default();
+fn parse_release(item: &str) -> Release {
+    let get = |o: &str, k: &str| obj_get(o, k).map(json_string).unwrap_or_default();
+    let tag = get(item, "tag_name");
+    let mut name = get(item, "name");
     if name.trim().is_empty() {
-        name = obj_get(&body, "tag_name").map(json_string).unwrap_or_default();
+        name = tag.clone();
     }
-    let assets_json = obj_get(&body, "assets").ok_or("the latest release has no assets")?;
     let mut assets = Vec::new();
-    for a in arr_items(assets_json) {
-        let get = |k: &str| obj_get(a, k).map(json_string).unwrap_or_default();
-        let asset_name = get("name");
-        let url = get("browser_download_url");
+    for a in obj_get(item, "assets").map(arr_items).unwrap_or_default() {
+        let asset_name = get(a, "name");
+        let url = get(a, "browser_download_url");
         if asset_name.is_empty() || url.is_empty() {
             continue;
         }
-        let digest = get("digest");
+        let digest = get(a, "digest");
         let digest = digest.strip_prefix("sha256:").unwrap_or(&digest).trim().to_ascii_lowercase();
         assets.push(Asset {
             name: asset_name,
             url,
-            updated_at: get("updated_at"),
+            updated_at: get(a, "updated_at"),
             digest,
             size: obj_get(a, "size").and_then(|s| s.trim().parse().ok()).unwrap_or(0),
         });
     }
-    Ok(Release { name, assets })
+    Release { tag, name, published: get(item, "published_at"), assets }
 }
 
+/// Every release of the StarStrings repository, in one request. StarStrings
+/// keeps one release per build under a fixed tag (`latest` for LIVE,
+/// `latest-ptu` for PTU), so the tags found here say which builds exist.
+/// (`/releases/latest` would only ever return LIVE: PTU is flagged as a
+/// pre-release.)
+pub fn fetch_releases(root: &Config) -> Result<Vec<Release>, String> {
+    let owner = root.str_or("repo_owner", "MrKraken");
+    let repo = root.str_or("repo_name", "StarStrings");
+    let body = curl_text(&format!("https://api.github.com/repos/{owner}/{repo}/releases?per_page=30"))?;
+    Ok(arr_items(&body).into_iter().map(parse_release).collect())
+}
 /// Download `url` to `dest`, moving the progress bar from `lo` to `hi` percent.
 pub fn download(ui: Ui, label: &str, url: &str, dest: &Path, expected: u64, lo: i32, hi: i32) -> Result<(), String> {
     let mut child = hidden("curl.exe")

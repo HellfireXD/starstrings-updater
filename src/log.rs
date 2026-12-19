@@ -45,6 +45,28 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + (m <= 2) as i64, m, d)
 }
 
+/// Days since 1970-01-01 for a civil date (inverse of `civil_from_days`).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Unix time of a GitHub timestamp such as `2026-12-19T01:05:40Z`.
+pub fn parse_utc(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
+    let (y, mo, d, h, mi, se) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
+    ((1..=12).contains(&mo) && (1..=31).contains(&d) && h < 24 && mi < 60 && se < 61)
+        .then(|| days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 + se)
+}
+
 /// Today's date in the user's local time zone as `YYYYMMDD`.
 pub fn local_date_compact() -> String {
     let mut st = crate::ffi::SystemTime { year: 0, month: 0, day_of_week: 0, day: 0, hour: 0, minute: 0, second: 0, millis: 0 };
@@ -73,5 +95,11 @@ mod tests {
         assert_eq!(format_date(0), "1970-01-01");
         assert_eq!(format_datetime(951_782_400 + 3661), "2000-02-29 01:01:01 UTC");
         assert_eq!(format_date(1_798_000_000), "2026-12-23");
+        assert_eq!(parse_utc("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_utc("2000-02-29T01:01:01Z"), Some(951_782_400 + 3661));
+        let (a, b) = (parse_utc("2026-12-19T01:05:40Z").unwrap(), parse_utc("2026-12-19T00:47:14Z").unwrap());
+        assert_eq!(a - b, 18 * 60 + 26);
+        assert_eq!(parse_utc("nonsense"), None);
+        assert_eq!(parse_utc(""), None);
     }
 }

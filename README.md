@@ -51,9 +51,8 @@ This project uses AI tools, and says so openly.
 ## What it does
 
 1. For each enabled environment (**LIVE** by default; **PTU** and **EPTU** are opt-in), finds the Star Citizen folder: saved setting, then sibling environment folders, then a scan of drives `C:` to `Z:`, then (for LIVE) a folder picker.
-2. Asks GitHub for the latest StarStrings release and shows which release it is.
-3. For each environment where a new release is available, installs the release's `StarStrings-LIVE.zip` package. StarStrings publishes just this one package, so PTU and EPTU get the same files as LIVE. It is downloaded once per run, its SHA-256 is checked against the digest GitHub publishes, and `Data` is copied into each environment's folder.
-4. If you agree, creates or updates `USER.cfg` so it contains `g_language = english`. The updater asks the first time, with a **Remember this choice** checkbox. It only ever touches the `g_language` line: it appends `g_language = english` if there isn't one, or changes just that line if it's set to another language. The rest of an existing `USER.cfg` (your other settings, comments, line endings) is left byte-for-byte as it was, and the file is only written if something actually needs to change. A missing `USER.cfg` is created containing just that one line. Whenever it changes an existing `USER.cfg` it first saves the previous contents next to it as `user.backup-YYYYMMDD.cfg` (today's date). It compares with your most recent backup, however old, and only makes a new one if something other than the `g_language` line has changed since. Only the newest backup stays next to `USER.cfg`; older ones are moved to `%APPDATA%\Code\User\StarStringsUpdater\<ENV>` (`LIVE`, `PTU` or `EPTU`). In total only the newest 6 are kept (the one next to `USER.cfg` plus 5 archived) (change this in the settings window, 1 to 99), and the oldest are deleted, and checks the saved file afterwards (restoring the original if anything looks wrong).
+2. Asks GitHub which StarStrings releases exist (one request) and shows which release each environment gets.
+3. For each environment where a new release is available, installs the matching build. StarStrings keeps one release per build under a fixed tag: `latest` (LIVE, `StarStrings-LIVE.zip`) and `latest-ptu` (PTU, `StarStrings-PTU.zip`); an EPTU build (`latest-eptu`, `StarStrings-EPTU.zip`) would be used too if StarStrings ever publishes one. Each environment uses the build with its own tag, unless that build is missing or more than a week older than the next lower environment's (so a LIVE hotfix a few days after a PTU build does not push PTU off its own file, but a PTU build left behind for weeks does). In those cases it uses the most recent build instead, and the summary says which one it used, for example "- LIVE build". An environment never takes a build from a higher one, so with no EPTU build, EPTU gets whichever of LIVE and PTU is newer. Each package is downloaded once per run, its SHA-256 is checked against the digest GitHub publishes, and `Data` is copied into each environment's folder.4. If you agree, creates or updates `USER.cfg` so it contains `g_language = english`. The updater asks the first time, with a **Remember this choice** checkbox. It only ever touches the `g_language` line: it appends `g_language = english` if there isn't one, or changes just that line if it's set to another language. The rest of an existing `USER.cfg` (your other settings, comments, line endings) is left byte-for-byte as it was, and the file is only written if something actually needs to change. A missing `USER.cfg` is created containing just that one line. Whenever it changes an existing `USER.cfg` it first saves the previous contents next to it as `user.backup-YYYYMMDD.cfg` (today's date). It compares with your most recent backup, however old, and only makes a new one if something other than the `g_language` line has changed since. Only the newest backup stays next to `USER.cfg`; older ones are moved to `%APPDATA%\Code\User\StarStringsUpdater\<ENV>` (`LIVE`, `PTU` or `EPTU`). In total only the newest 6 are kept (the one next to `USER.cfg` plus 5 archived) (change this in the settings window, 1 to 99), and the oldest are deleted, and checks the saved file afterwards (restoring the original if anything looks wrong).
 5. Launches the RSI Launcher (can be turned off).
 
 If anything fails, it shows a short message and still launches the RSI Launcher. Problems it can recognise get a plain explanation: GitHub rate limit, no internet connection, or files locked by the game or launcher. A log of the last run is written to `%LOCALAPPDATA%\StarStringsUpdater\last-run.log`.
@@ -88,7 +87,7 @@ Settings are stored in the Windows registry under `HKEY_CURRENT_USER\Software\St
 |---|---|---|
 | `repo_owner` | `MrKraken` | GitHub owner |
 | `repo_name` | `StarStrings` | GitHub repository |
-| `asset_name` | `StarStrings-LIVE.zip` | Release package installed into every enabled environment |
+| `asset_name` | `StarStrings-LIVE.zip` | The LIVE package name (the default for the LIVE environment) |
 | `rsi_launcher_exe` | `C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe` | Launcher to start |
 | `manage_user_cfg` | *(not set - you are asked)* | Manage `USER.cfg` (DWORD, `1` or `0`); written when you tick "Remember this choice" |
 | `launch_after_run` | `1` | Start the launcher when done (DWORD) |
@@ -101,11 +100,14 @@ Per-environment values live under `Environments\LIVE`, `Environments\PTU` and `E
 |---|---|---|
 | `enabled` | `1` for LIVE, `0` for PTU/EPTU | Update this environment (DWORD) |
 | `path` | *(auto-detected)* | The environment's folder |
+| `release_tag` | `latest` for LIVE, `latest-ptu` for PTU, `latest-eptu` for EPTU | The tag of the StarStrings release built for this environment |
+| `asset_name` | `StarStrings-LIVE.zip`, `StarStrings-PTU.zip`, `StarStrings-EPTU.zip` | The package inside that release |
+| `use_live_build` | `0` (PTU and EPTU only) | Always install the LIVE build here, whatever the tags say (DWORD) |
 | `installed_release`, `installed_sha256`, `installed_uploaded_at`, `installed_on_unix`, `installed_files` | empty | Version tracking and the list of installed files |
 
 To reset everything, delete the registry key. To be asked about `USER.cfg` again, delete just the `manage_user_cfg` value. Settings from v0.1 (a single LIVE install) are migrated automatically.
 
-**PTU and EPTU:** these are optional. They install the same `StarStrings-LIVE.zip` package as LIVE, so the strings come from the LIVE build and may not match a newer PTU or EPTU build exactly. Only enable them if you want the LIVE translation there.
+**PTU and EPTU:** these are optional. PTU uses StarStrings' own PTU build (`StarStrings-PTU.zip`, which StarStrings flags as a pre-release on GitHub). StarStrings has no EPTU build at the moment, so EPTU uses whichever of the LIVE and PTU builds is newer and its strings may not match the EPTU build of the game exactly; if an EPTU build is published, it is picked up automatically. To always use the LIVE build in PTU or EPTU, set that environment's `use_live_build` to `1`.
 
 ## Building
 

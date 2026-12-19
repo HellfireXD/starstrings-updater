@@ -30,6 +30,13 @@ impl Env {
     /// EPTU are opt-in.
     pub fn init_defaults(&self) {
         self.cfg.bool_or("enabled", self.name == "LIVE");
+        // The StarStrings release (git tag) and package that belong to this
+        // environment. `use_live_build` always installs the LIVE build instead.
+        self.cfg.str_or("release_tag", &self.default_tag());
+        self.cfg.str_or("asset_name", &self.default_asset());
+        if self.name != "LIVE" {
+            self.cfg.bool_or("use_live_build", false);
+        }
         for k in [
             "path",
             "installed_release",
@@ -44,6 +51,34 @@ impl Env {
 
     pub fn s(&self, key: &str) -> String {
         self.cfg.get_str(key).unwrap_or_default()
+    }
+
+    fn default_tag(&self) -> String {
+        if self.name == "LIVE" { "latest".into() } else { format!("latest-{}", self.name.to_ascii_lowercase()) }
+    }
+
+    fn default_asset(&self) -> String {
+        if self.name == "LIVE" {
+            Config::root().get_str("asset_name").filter(|a| !a.trim().is_empty()).unwrap_or_else(|| "StarStrings-LIVE.zip".into())
+        } else {
+            format!("StarStrings-{}.zip", self.name)
+        }
+    }
+
+    /// Tag of the StarStrings release built for this environment.
+    pub fn release_tag(&self) -> String {
+        let t = self.s("release_tag");
+        if t.trim().is_empty() { self.default_tag() } else { t.trim().to_string() }
+    }
+
+    /// File name of this environment's package inside that release.
+    pub fn asset_name(&self) -> String {
+        let a = self.s("asset_name");
+        if a.trim().is_empty() { self.default_asset() } else { a.trim().to_string() }
+    }
+    /// Install the LIVE build here even if this environment has its own.
+    pub fn use_live_build(&self) -> bool {
+        self.name != "LIVE" && self.cfg.get_dword("use_live_build").unwrap_or(0) != 0
     }
 
     pub fn enabled(&self) -> bool {
