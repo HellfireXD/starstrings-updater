@@ -107,8 +107,17 @@ Per-environment values live under `Environments\LIVE`, `Environments\PTU` and `E
 
 To reset everything, delete the registry key. To be asked about `USER.cfg` again, delete just the `manage_user_cfg` value. Settings from v0.1 (a single LIVE install) are migrated automatically.
 
-**PTU and EPTU:** these are optional. PTU uses StarStrings' own PTU build (`StarStrings-PTU.zip`, which StarStrings flags as a pre-release on GitHub). StarStrings has no EPTU build at the moment, so EPTU uses whichever of the LIVE and PTU builds is newer and its strings may not match the EPTU build of the game exactly; if an EPTU build is published, it is picked up automatically. To always use the LIVE build in PTU or EPTU, set that environment's `use_live_build` to `1`.
+**PTU and EPTU:** these are optional. Which StarStrings build each environment gets:
 
+| Environment | Uses | Falls back to the most recent build when |
+|---|---|---|
+| LIVE | `latest` (`StarStrings-LIVE.zip`) | never (it is the lowest environment) |
+| PTU | `latest-ptu` (`StarStrings-PTU.zip`, which StarStrings flags as a pre-release on GitHub) | the PTU build is missing, or is **more than 7 days older** than the LIVE build |
+| EPTU | `latest-eptu` (`StarStrings-EPTU.zip`) if StarStrings publishes one | there is no EPTU build (there is none at the moment), or it is more than 7 days older than the newer of the PTU and LIVE builds |
+
+The one-week gap is there because LIVE can get a hotfix while a PTU build is out: a LIVE build that is only a few days newer does not replace the PTU build, since PTU still has its own file. A PTU build that has been left behind for more than a week does. A build is never taken from a higher environment, so with no EPTU build, EPTU installs whichever of the LIVE and PTU builds is newer; its strings may not match the EPTU build of the game exactly. If an EPTU build is published, it is picked up automatically. The release summary shows which build each environment got, for example `PTU updated to SC LIVE Build (...) - LIVE build`.
+
+To always use the LIVE build in PTU or EPTU, set that environment's `use_live_build` to `1`.
 ## Building
 
 Requires a Rust toolchain with the MSVC target on Windows. There are no crate dependencies; the app uses only `std`, Win32 FFI, and the `curl.exe` and `tar.exe` that ship with Windows.
