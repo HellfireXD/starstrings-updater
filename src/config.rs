@@ -28,6 +28,12 @@ impl Config {
         Config::open_in(HKCU, subkey)
     }
 
+    /// A key that holds nothing and saves nothing, to test the defaults.
+    #[cfg(test)]
+    pub fn null() -> Config {
+        Config(null_mut())
+    }
+
     /// Open (creating if needed) a key under `HKCU` or `HKLM`.
     pub fn open_in(root: isize, subkey: &str) -> Config {
         let mut key: Hkey = null_mut();
