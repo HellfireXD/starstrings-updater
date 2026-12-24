@@ -74,6 +74,33 @@ pub struct BrowseInfoW {
 }
 
 #[repr(C)]
+pub struct OpenFileNameW {
+    pub size: u32,
+    pub owner: Hwnd,
+    pub instance: Hinst,
+    pub filter: *const u16,
+    pub custom_filter: *mut u16,
+    pub max_custom_filter: u32,
+    pub filter_index: u32,
+    pub file: *mut u16,
+    pub max_file: u32,
+    pub file_title: *mut u16,
+    pub max_file_title: u32,
+    pub initial_dir: *const u16,
+    pub title: *const u16,
+    pub flags: u32,
+    pub file_offset: u16,
+    pub file_extension: u16,
+    pub def_ext: *const u16,
+    pub cust_data: isize,
+    pub hook: *const c_void,
+    pub template_name: *const u16,
+    pub reserved: *mut c_void,
+    pub reserved2: u32,
+    pub flags_ex: u32,
+}
+
+#[repr(C)]
 pub struct SystemTime {
     pub year: u16,
     pub month: u16,
@@ -201,6 +228,11 @@ extern "system" {
     pub fn InitCommonControlsEx(icc: *const InitCommonControlsEx) -> i32;
 }
 
+#[link(name = "comdlg32")]
+extern "system" {
+    pub fn GetOpenFileNameW(ofn: *mut OpenFileNameW) -> i32;
+}
+
 #[link(name = "uxtheme")]
 extern "system" {
     pub fn SetWindowTheme(hwnd: Hwnd, sub_app: *const u16, sub_id_list: *const u16) -> i32;
@@ -308,6 +340,7 @@ pub const SW_SHOW: i32 = 5;
 pub const BS_AUTO3STATE: u32 = 6;
 pub const SS_ICON: u32 = 0x0003;
 pub const SS_NOPREFIX: u32 = 0x0080;
+pub const SS_PATHELLIPSIS: u32 = 0x8000;
 
 pub const MB_OK: u32 = 0;
 pub const MB_YESNO: u32 = 4;

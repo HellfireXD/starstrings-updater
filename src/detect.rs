@@ -1,5 +1,5 @@
 //! Finding Star Citizen folders: saved path, sibling environments, drive scan
-//! and a native folder picker.
+//! and native folder and program pickers.
 
 use crate::env::Env;
 use crate::ffi::*;
@@ -52,24 +52,22 @@ pub fn normalize(p: PathBuf, env: &str) -> PathBuf {
     p
 }
 
-/// Saved folder, else a sibling of another known environment, else a drive
-/// scan. A folder that is found is saved. Never prompts.
+/// Saved folder, else one that [`find`] finds, which is then saved. Never
+/// prompts.
 pub fn locate(env: &Env, all: &[Env]) -> Option<PathBuf> {
     if let Some(p) = env.path() {
         return Some(p);
     }
-    for other in all.iter().filter(|o| o.name != env.name) {
-        if let Some(parent) = other.path().and_then(|p| p.parent().map(Path::to_path_buf)) {
-            let c = parent.join(env.name);
-            if c.is_dir() {
-                env.set_path(&c);
-                return Some(c);
-            }
-        }
-    }
-    let p = scan_drives(env.name)?;
+    let known: Vec<PathBuf> = all.iter().filter_map(Env::path).collect();
+    let p = find(env.name, known.iter().map(PathBuf::as_path))?;
     env.set_path(&p);
     Some(p)
+}
+
+/// Look for the folder of `env` next to the known environment folders, then on
+/// every drive. Saves nothing.
+pub fn find<'a>(env: &str, known: impl Iterator<Item = &'a Path>) -> Option<PathBuf> {
+    known.filter_map(Path::parent).map(|dir| dir.join(env)).find(|c| c.is_dir()).or_else(|| scan_drives(env))
 }
 
 /// Native folder picker. Safe to call from any thread.
@@ -103,4 +101,43 @@ pub fn pick_folder(owner: Hwnd, title: &str) -> Option<PathBuf> {
         }
         result
     }
+}
+
+/// Native file picker for a program (`.exe`), opened in `start` if that folder
+/// exists. Picking a shortcut returns the program it points to.
+pub fn pick_program(owner: Hwnd, title: &str, start: Option<&Path>) -> Option<PathBuf> {
+    let filter = wide("Programs (*.exe)\0*.exe\0");
+    let title = wide(title);
+    let start = start.filter(|d| d.is_dir()).map(|d| wide(&d.to_string_lossy()));
+    let mut file = [0u16; 1024];
+    let mut ofn = OpenFileNameW {
+        size: std::mem::size_of::<OpenFileNameW>() as u32,
+        owner,
+        instance: null_mut(),
+        filter: filter.as_ptr(),
+        custom_filter: null_mut(),
+        max_custom_filter: 0,
+        filter_index: 1,
+        file: file.as_mut_ptr(),
+        max_file: file.len() as u32,
+        file_title: null_mut(),
+        max_file_title: 0,
+        initial_dir: start.as_ref().map_or(null(), |d| d.as_ptr()),
+        title: title.as_ptr(),
+        flags: 0x4 | 0x8 | 0x800 | 0x1000 | 0x8_0000, // OFN_HIDEREADONLY | NOCHANGEDIR | PATHMUSTEXIST | FILEMUSTEXIST | EXPLORER
+        file_offset: 0,
+        file_extension: 0,
+        def_ext: null(),
+        cust_data: 0,
+        hook: null(),
+        template_name: null(),
+        reserved: null_mut(),
+        reserved2: 0,
+        flags_ex: 0,
+    };
+    if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
+        return None;
+    }
+    let len = file.iter().position(|&c| c == 0).unwrap_or(file.len());
+    Some(PathBuf::from(OsString::from_wide(&file[..len])))
 }

@@ -28,6 +28,12 @@ impl Config {
         Config::open_in(HKCU, subkey)
     }
 
+    /// A key that holds nothing and saves nothing, to test the defaults.
+    #[cfg(test)]
+    pub fn null() -> Config {
+        Config(null_mut())
+    }
+
     /// Open (creating if needed) a key under `HKCU` or `HKLM`.
     pub fn open_in(root: isize, subkey: &str) -> Config {
         let mut key: Hkey = null_mut();
@@ -188,6 +194,11 @@ impl Config {
         self.dword_or("max_user_cfg_backups", DEFAULT_MAX_BACKUPS).clamp(1, MAX_BACKUPS_LIMIT) as usize
     }
 
+    /// The RSI Launcher to start: the saved path, or the default one.
+    pub fn launcher(&self) -> String {
+        clean_launcher(&self.str_or("rsi_launcher_exe", DEFAULT_LAUNCHER))
+    }
+
     /// Global settings, created with defaults on first run. `manage_user_cfg`
     /// is deliberately absent: until the user decides, the updater asks.
     pub fn init_defaults(&self) {
@@ -201,6 +212,13 @@ impl Config {
     }
 }
 
+/// Accept a launcher path typed or pasted into the registry: Explorer's "Copy
+/// as path" adds quotes, and an empty value means the default.
+fn clean_launcher(saved: &str) -> String {
+    let path = saved.trim().trim_matches('"').trim();
+    if path.is_empty() { DEFAULT_LAUNCHER.to_string() } else { path.to_string() }
+}
+
 impl Drop for Config {
     fn drop(&mut self) {
         if !self.0.is_null() {
@@ -208,5 +226,18 @@ impl Drop for Config {
                 RegCloseKey(self.0);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launcher_path_is_cleaned() {
+        assert_eq!(clean_launcher("D:\\RSI\\RSI Launcher.exe"), "D:\\RSI\\RSI Launcher.exe");
+        assert_eq!(clean_launcher(" \"D:\\RSI\\RSI Launcher.exe\" "), "D:\\RSI\\RSI Launcher.exe");
+        assert_eq!(clean_launcher(""), DEFAULT_LAUNCHER);
+        assert_eq!(clean_launcher("\"\""), DEFAULT_LAUNCHER);
     }
 }

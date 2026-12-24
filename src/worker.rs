@@ -1,7 +1,7 @@
 //! The background workflow: locate environments, update each enabled one,
 //! then launch the RSI Launcher. Failures never block the launcher.
 
-use crate::config::{Config, DEFAULT_LAUNCHER};
+use crate::config::Config;
 use crate::detect;
 use crate::env::{migrate_legacy, Env};
 use crate::ffi::*;
@@ -32,7 +32,7 @@ struct Pick<'a> {
     rel: &'a Release,
     asset: &'a Asset,
     /// Shown in the summary: the release name, plus "(LIVE build)" if the
-    /// LIVE package is being used in a PTU or EPTU folder.
+    /// LIVE package is being used in another environment's folder.
     label: String,
 }
 
@@ -202,10 +202,11 @@ fn locate_env(ui: Ui, env: &Env, all: &[Env]) -> Option<PathBuf> {
 }
 
 fn launch(root: &Config) -> Result<(), String> {
-    let exe = root.str_or("rsi_launcher_exe", DEFAULT_LAUNCHER);
+    let exe = root.launcher();
     let path = Path::new(&exe);
     if !path.is_file() {
-        return Err(format!("RSI Launcher not found at {exe}"));
+        log(&format!("RSI Launcher not found at {exe}"));
+        return Err("RSI Launcher not found - hold Shift while starting to choose it".into());
     }
     let mut cmd = Command::new(path);
     if let Some(dir) = path.parent() {
@@ -236,7 +237,7 @@ fn newest(c: &[Cand]) -> Option<usize> {
 }
 
 /// Which build environment `me` installs. `c` holds the builds in environment
-/// order (LIVE, PTU, EPTU); an environment never takes a build from a higher one.
+/// order (see `ENVS`); an environment never takes a build from a higher one.
 ///
 /// - `forced_live` (the `use_live_build` setting) always means the LIVE build.
 /// - Otherwise the build with the environment's own tag is used...
@@ -258,7 +259,8 @@ fn choose(me: usize, forced_live: bool, c: &[Cand]) -> Option<usize> {
 
 /// Decide, for each environment, which StarStrings release and package it
 /// installs (see [`choose`]). StarStrings keeps one release per build under a
-/// fixed tag: `latest` (LIVE) and `latest-ptu` (PTU); no EPTU build exists today.
+/// fixed tag: `latest` (LIVE) and `latest-ptu` (PTU); no HOTFIX or EPTU build exists
+/// today, and HOTFIX uses the LIVE one unless its `use_live_build` is turned off.
 fn plan<'a>(envs: &[Env], targets: &[(&Env, PathBuf)], releases: &'a [Release]) -> Vec<Result<Pick<'a>, String>> {
     let found: Vec<Option<(&Release, &Asset)>> = envs
         .iter()
@@ -277,7 +279,8 @@ fn plan<'a>(envs: &[Env], targets: &[(&Env, PathBuf)], releases: &'a [Release]) 
         .map(|(env, _)| {
             let me = envs.iter().position(|e| e.name == env.name).unwrap_or(0);
             let j = choose(me, env.use_live_build(), &cands).ok_or_else(|| {
-                format!("no StarStrings release with a {} package was found (tag {})", env.asset_name(), env.release_tag())
+                let wanted = if env.use_live_build() { &envs[0] } else { *env };
+                format!("no StarStrings release with a {} package was found (tag {})", wanted.asset_name(), wanted.release_tag())
             })?;
             let (rel, asset) = found[j].expect("a chosen build is available");
             let label = if j == me { rel.name.clone() } else { format!("{} - {} build", rel.name, envs[j].name) };
@@ -317,6 +320,7 @@ pub fn run(ui: Ui) {
         for e in &enabled {
             match locate_env(ui, e, &envs) {
                 Some(p) => targets.push((e, p)),
+                None if e.may_be_missing() => log(&format!("{}: folder not found, skipped", e.name)),
                 None => results.push((e.name, Outcome::Failed("folder not found - hold Shift while starting to choose it".into()))),
             }
         }
@@ -367,9 +371,41 @@ pub fn run(ui: Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::env::ENVS;
+
+    /// The default environments, with nothing saved.
+    fn envs() -> Vec<Env> {
+        ENVS.iter().map(|name| Env { name, cfg: Config::null() }).collect()
+    }
+
+    fn release(env: &Env, name: &str, published: &str) -> Release {
+        let asset = Asset { name: env.asset_name(), url: String::new(), updated_at: String::new(), digest: String::new(), size: 0 };
+        Release { tag: env.release_tag(), name: name.into(), published: published.into(), assets: vec![asset] }
+    }
+
+    #[test]
+    fn hotfix_installs_live_even_when_ptu_is_newer() {
+        let envs = envs();
+        let releases = [
+            release(&envs[0], "Live release", "2026-12-01T00:00:00Z"),
+            release(&envs[2], "Ptu release", "2026-12-20T00:00:00Z"),
+        ];
+        let targets: Vec<(&Env, PathBuf)> = envs.iter().map(|e| (e, PathBuf::new())).collect();
+        let labels: Vec<String> = plan(&envs, &targets, &releases).into_iter().map(|p| p.map(|p| p.label).unwrap_or_else(|e| e)).collect();
+        assert_eq!(labels, ["Live release", "Live release - LIVE build", "Ptu release", "Ptu release - PTU build"]);
+    }
+
+    #[test]
+    fn hotfix_never_falls_back_to_ptu() {
+        let envs = envs();
+        let releases = [release(&envs[2], "Ptu release", "2026-12-20T00:00:00Z")];
+        let picks = plan(&envs, &[(&envs[1], PathBuf::new())], &releases);
+        let err = picks[0].as_ref().err().expect("there is no LIVE release to install");
+        assert!(err.contains(&envs[0].asset_name()), "{err}"); // names the package that is really missing
+    }
 
     const DAY: i64 = 24 * 3600;
-    // LIVE, PTU, EPTU
+    // The choose() tests below use three environments: LIVE, PTU, EPTU.
     fn c(available: bool, days_ago: i64) -> Cand {
         Cand { available, published: 100 * DAY - days_ago * DAY }
     }
