@@ -1,7 +1,7 @@
 //! The background workflow: locate environments, update each enabled one,
 //! then launch the RSI Launcher. Failures never block the launcher.
 
-use crate::config::{Config, DEFAULT_LAUNCHER};
+use crate::config::Config;
 use crate::detect;
 use crate::env::{migrate_legacy, Env};
 use crate::ffi::*;
@@ -202,10 +202,11 @@ fn locate_env(ui: Ui, env: &Env, all: &[Env]) -> Option<PathBuf> {
 }
 
 fn launch(root: &Config) -> Result<(), String> {
-    let exe = root.str_or("rsi_launcher_exe", DEFAULT_LAUNCHER);
+    let exe = root.launcher();
     let path = Path::new(&exe);
     if !path.is_file() {
-        return Err(format!("RSI Launcher not found at {exe}"));
+        log(&format!("RSI Launcher not found at {exe}"));
+        return Err("RSI Launcher not found - hold Shift while starting to choose it".into());
     }
     let mut cmd = Command::new(path);
     if let Some(dir) = path.parent() {

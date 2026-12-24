@@ -2,12 +2,13 @@
 //! Enable/Disable/Uninstall/Browse, plus the launch and USER.cfg options.
 //! Changes are saved as they are made.
 
-use crate::config::{Config, MAX_BACKUPS_LIMIT};
+use crate::config::{Config, DEFAULT_LAUNCHER, MAX_BACKUPS_LIMIT};
 use crate::detect;
 use crate::env::{Env, ENVS};
 use crate::ffi::*;
 use crate::log::format_date;
 use crate::ui::{self, ctl, message_box, set_text, FONT_BOLD, FONT_TITLE, FONT_UI, MUTED_ID_BASE};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const ROW_BASE: i32 = 100; // + 10 * env index
@@ -19,6 +20,9 @@ const OFF_UNINSTALL: i32 = 4;
 const ID_CHK_LAUNCH: i32 = 200;
 const ID_CHK_USERCFG: i32 = 201;
 const ID_EDIT_BACKUPS: i32 = 202;
+const ID_LAUNCHER_BROWSE: i32 = 203;
+const ID_LAUNCHER_DEFAULT: i32 = 204;
+const ID_LAUNCHER_PATH: i32 = MUTED_ID_BASE + 3;
 const ID_PATH_BASE: i32 = MUTED_ID_BASE + 10; // + env index (muted)
 
 // Layout, in 96-dpi units. Everything below the environment rows is placed
@@ -26,7 +30,7 @@ const ID_PATH_BASE: i32 = MUTED_ID_BASE + 10; // + env index (muted)
 const WIN_W: i32 = 700;
 const ROWS_TOP: i32 = 76;
 const ROW_H: i32 = 62;
-const OPTIONS_H: i32 = 164; // everything below the rows
+const OPTIONS_H: i32 = 194; // everything below the rows
 
 static RUN_AFTER: AtomicBool = AtomicBool::new(false);
 
@@ -67,6 +71,17 @@ fn refresh(hwnd: Hwnd) {
             EnableWindow(item(hwnd, row_id(i, OFF_UNINSTALL)), installed as i32);
         }
     }
+    let exe = Config::root().launcher();
+    let missing = if Path::new(&exe).is_file() { "" } else { "Not found: " };
+    set_text(item(hwnd, ID_LAUNCHER_PATH), &format!("{missing}{exe}"));
+    let custom = !exe.eq_ignore_ascii_case(DEFAULT_LAUNCHER);
+    unsafe {
+        // Disabling the focused button would leave the keyboard with no focus.
+        if !custom && GetFocus() == item(hwnd, ID_LAUNCHER_DEFAULT) {
+            SetFocus(item(hwnd, ID_LAUNCHER_BROWSE));
+        }
+        EnableWindow(item(hwnd, ID_LAUNCHER_DEFAULT), custom as i32);
+    }
     let launch = unsafe { SendMessageW(item(hwnd, ID_CHK_LAUNCH), BM_GETCHECK, 0, 0) } == 1;
     set_text(item(hwnd, ID_OK as i32), if launch { "Update && Launch" } else { "Update" });
 }
@@ -76,6 +91,20 @@ fn browse(hwnd: Hwnd, i: usize) {
     if let Some(p) = detect::pick_folder(hwnd, &format!("Select your Star Citizen {name} folder")) {
         Env::open(name).set_path(&detect::normalize(p, name));
     }
+}
+
+fn browse_launcher(hwnd: Hwnd) {
+    let root = Config::root();
+    let current = root.launcher();
+    let Some(p) = detect::pick_program(hwnd, "Select RSI Launcher.exe", Path::new(&current).parent()) else {
+        return;
+    };
+    // Choosing the updater itself would make it start itself again on every run.
+    if std::env::current_exe().and_then(|me| me.canonicalize()).ok() == p.canonicalize().ok() {
+        warn(hwnd, "That is the StarStrings Updater. Please select RSI Launcher.exe instead.");
+        return;
+    }
+    root.set_str("rsi_launcher_exe", &p.to_string_lossy());
 }
 
 fn toggle(hwnd: Hwnd, i: usize) {
@@ -150,6 +179,12 @@ extern "system" fn proc_(hwnd: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
                     let on = SendMessageW(item(hwnd, ID_CHK_LAUNCH), BM_GETCHECK, 0, 0) == 1;
                     Config::root().set_dword("launch_after_run", on as u32);
                     refresh(hwnd);
+                } else if id == ID_LAUNCHER_BROWSE {
+                    browse_launcher(hwnd);
+                    refresh(hwnd);
+                } else if id == ID_LAUNCHER_DEFAULT {
+                    Config::root().set_str("rsi_launcher_exe", DEFAULT_LAUNCHER);
+                    refresh(hwnd);
                 } else if id == ID_CHK_USERCFG {
                     let root = Config::root();
                     match SendMessageW(item(hwnd, ID_CHK_USERCFG), BM_GETCHECK, 0, 0) {
@@ -219,9 +254,12 @@ pub fn run() -> bool {
         ctl(hwnd, "BUTTON", "Uninstall", WS_TABSTOP | BS_PUSHBUTTON, 604, y + 22, 76, 28, row_id(i, OFF_UNINSTALL), FONT_UI);
     }
 
-    let launch = ctl(hwnd, "BUTTON", "Launch the RSI Launcher after updating", WS_TABSTOP | BS_AUTOCHECKBOX, 20, options + 8, 660, 22, ID_CHK_LAUNCH, FONT_UI);
-    let usercfg = ctl(hwnd, "BUTTON", "Set g_language = english in USER.cfg (only that line is changed)", WS_TABSTOP | BS_AUTO3STATE, 20, options + 34, 660, 22, ID_CHK_USERCFG, FONT_UI);
-    ctl(hwnd, "STATIC", "A filled box on the USER.cfg option means \"ask me on the next update\".", SS_NOPREFIX, 40, options + 58, 640, 18, MUTED_ID_BASE + 2, FONT_UI);
+    let launch = ctl(hwnd, "BUTTON", "Launch the RSI Launcher after updating", WS_TABSTOP | BS_AUTOCHECKBOX, 20, options + 8, 480, 22, ID_CHK_LAUNCH, FONT_UI);
+    ctl(hwnd, "STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS, 40, options + 35, 470, 18, ID_LAUNCHER_PATH, FONT_UI);
+    ctl(hwnd, "BUTTON", "Browse...", WS_TABSTOP | BS_PUSHBUTTON, 516, options + 30, 76, 28, ID_LAUNCHER_BROWSE, FONT_UI);
+    ctl(hwnd, "BUTTON", "Use default", WS_TABSTOP | BS_PUSHBUTTON, 598, options + 30, 82, 28, ID_LAUNCHER_DEFAULT, FONT_UI);
+    let usercfg = ctl(hwnd, "BUTTON", "Set g_language = english in USER.cfg (only that line is changed)", WS_TABSTOP | BS_AUTO3STATE, 20, options + 64, 660, 22, ID_CHK_USERCFG, FONT_UI);
+    ctl(hwnd, "STATIC", "A filled box on the USER.cfg option means \"ask me on the next update\".", SS_NOPREFIX, 40, options + 88, 640, 18, MUTED_ID_BASE + 2, FONT_UI);
     let launch_on = root.bool_or("launch_after_run", true);
     let usercfg_state = match root.get_dword("manage_user_cfg") {
         Some(0) => 0,
@@ -233,17 +271,17 @@ pub fn run() -> bool {
         SendMessageW(usercfg, BM_SETCHECK, usercfg_state, 0);
     }
 
-    ctl(hwnd, "STATIC", "USER.cfg backups to keep (older ones are archived):", SS_NOPREFIX, 20, options + 90, 400, 22, 11, FONT_UI);
+    ctl(hwnd, "STATIC", "USER.cfg backups to keep (older ones are archived):", SS_NOPREFIX, 20, options + 120, 400, 22, 11, FONT_UI);
     let edit = ctl(
         hwnd, "EDIT", &root.max_backups().to_string(),
-        WS_TABSTOP | WS_BORDER | ES_NUMBER | ES_CENTER | ES_AUTOHSCROLL, 430, options + 87, 52, 26, ID_EDIT_BACKUPS, FONT_UI,
+        WS_TABSTOP | WS_BORDER | ES_NUMBER | ES_CENTER | ES_AUTOHSCROLL, 430, options + 117, 52, 26, ID_EDIT_BACKUPS, FONT_UI,
     );
     unsafe {
         SendMessageW(edit, EM_LIMITTEXT, 2, 0);
     }
 
-    ctl(hwnd, "BUTTON", "Update && Launch", WS_TABSTOP | BS_DEFPUSHBUTTON, 420, options + 120, 150, 30, ID_OK as i32, FONT_UI);
-    ctl(hwnd, "BUTTON", "Close", WS_TABSTOP | BS_PUSHBUTTON, 580, options + 120, 100, 30, ID_CANCEL as i32, FONT_UI);
+    ctl(hwnd, "BUTTON", "Update && Launch", WS_TABSTOP | BS_DEFPUSHBUTTON, 420, options + 150, 150, 30, ID_OK as i32, FONT_UI);
+    ctl(hwnd, "BUTTON", "Close", WS_TABSTOP | BS_PUSHBUTTON, 580, options + 150, 100, 30, ID_CANCEL as i32, FONT_UI);
 
     refresh(hwnd);
     ui::run_window(hwnd);
