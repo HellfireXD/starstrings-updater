@@ -100,18 +100,22 @@ Per-environment values live under `Environments\LIVE`, `Environments\HOTFIX`, `E
 |---|---|---|
 | `enabled` | `1` for LIVE, `0` for HOTFIX, PTU and EPTU | Update this environment (DWORD) |
 | `path` | *(auto-detected)* | The environment's folder |
-| `release_tag` | `latest` for LIVE, `latest-ptu` for PTU, `latest-eptu` for EPTU | The tag of the StarStrings release built for this environment |
-| `asset_name` | `StarStrings-LIVE.zip`, `StarStrings-PTU.zip`, `StarStrings-EPTU.zip` | The package inside that release |
-| `use_live_build` | `0` (PTU and EPTU only) | Always install the LIVE build here, whatever the tags say (DWORD) |
+| `release_tag` | `latest` for LIVE, `latest-hotfix` for HOTFIX, `latest-ptu` for PTU, `latest-eptu` for EPTU | The tag of the StarStrings release built for this environment |
+| `asset_name` | `StarStrings-LIVE.zip`, `StarStrings-HOTFIX.zip`, `StarStrings-PTU.zip`, `StarStrings-EPTU.zip` | The package inside that release |
+| `use_live_build` | `1` for HOTFIX, `0` for PTU and EPTU (not used for LIVE) | Always install the LIVE build here, whatever this environment's own `release_tag` and `asset_name` say (DWORD) |
 | `installed_release`, `installed_sha256`, `installed_uploaded_at`, `installed_on_unix`, `installed_files` | empty | Version tracking and the list of installed files |
 
 To reset everything, delete the registry key. To be asked about `USER.cfg` again, delete just the `manage_user_cfg` value. Settings from v0.1 (a single LIVE install) are migrated automatically.
 
 ### HOTFIX
 
-HOTFIX is optional and off by default. It is the `HOTFIX` folder next to `LIVE`, which Star Citizen uses to ship fixes before they reach LIVE. StarStrings does not publish a separate HOTFIX release, so the updater installs the **LIVE** release there. This works because a hotfix normally changes the game client and not the game data, so the text is the same as in LIVE.
+HOTFIX is optional and off by default. It is the `HOTFIX` folder next to `LIVE`, which Star Citizen uses for client-side bug fixes. StarStrings does not publish a separate HOTFIX release, so the updater installs the **LIVE** release there. This works because a hotfix normally changes the game client and not the game data, so the text is the same as in LIVE.
 
 If a HOTFIX build ever does contain different game text, some strings could be wrong or missing until StarStrings updates. If that bothers you, disable HOTFIX in the settings window to go back to the stock text.
+
+The summary shows that the LIVE build was used, for example `HOTFIX updated to SC LIVE Build (...) - LIVE build`. If HOTFIX is enabled but its folder does not exist, the updater skips it and only notes that in the log.
+
+The choice of build is controlled by HOTFIX's `use_live_build` setting, which is `1` by default. Its own `release_tag` and `asset_name` only matter if you set that to `0`, and it still gets the LIVE build if no such release exists.
 
 ### PTU and EPTU
 
@@ -120,7 +124,7 @@ These are optional. Which StarStrings build each environment gets:
 | Environment | Uses | Falls back to the most recent build when |
 |---|---|---|
 | LIVE | `latest` (`StarStrings-LIVE.zip`) | never (it is the lowest environment) |
-| HOTFIX | the LIVE build, `latest` (`StarStrings-LIVE.zip`) | never (it always uses the LIVE build) |
+| HOTFIX | the LIVE build, `latest` (`StarStrings-LIVE.zip`) | not applicable (it always uses the LIVE build by default) |
 | PTU | `latest-ptu` (`StarStrings-PTU.zip`, which StarStrings flags as a pre-release on GitHub) | the PTU build is missing, or is **more than 7 days older** than the LIVE build |
 | EPTU | `latest-eptu` (`StarStrings-EPTU.zip`) if StarStrings publishes one | there is no EPTU build (there is none at the moment), or it is more than 7 days older than the newer of the PTU and LIVE builds |
 
