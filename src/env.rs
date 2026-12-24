@@ -1,4 +1,4 @@
-//! Star Citizen environments (LIVE / PTU / EPTU) and their per-environment
+//! Star Citizen environments (LIVE / HOTFIX / PTU / EPTU) and their per-environment
 //! settings, stored under `HKCU\Software\StarStringsUpdater\Environments\<NAME>`.
 
 use crate::config::{Config, ROOT};
@@ -6,7 +6,9 @@ use crate::util::io_err;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const ENVS: [&str; 3] = ["LIVE", "PTU", "EPTU"];
+/// Lowest first: an environment never takes a build from a higher one, so
+/// HOTFIX sits right after LIVE.
+pub const ENVS: [&str; 4] = ["LIVE", "HOTFIX", "PTU", "EPTU"];
 
 /// Relative path installed by v0.1, which did not record a file list.
 const LEGACY_FILE: &str = "Data\\Localization\\english\\global.ini";
@@ -26,8 +28,8 @@ impl Env {
         ENVS.iter().map(|n| Env::open(n)).collect()
     }
 
-    /// Create every value with its default. LIVE is on by default; PTU and
-    /// EPTU are opt-in.
+    /// Create every value with its default. LIVE is on by default; the
+    /// others are opt-in.
     pub fn init_defaults(&self) {
         self.cfg.bool_or("enabled", self.name == "LIVE");
         // The StarStrings release (git tag) and package that belong to this
@@ -35,7 +37,7 @@ impl Env {
         self.cfg.str_or("release_tag", &self.default_tag());
         self.cfg.str_or("asset_name", &self.default_asset());
         if self.name != "LIVE" {
-            self.cfg.bool_or("use_live_build", false);
+            self.cfg.bool_or("use_live_build", self.default_use_live_build());
         }
         for k in [
             "path",
@@ -51,6 +53,18 @@ impl Env {
 
     pub fn s(&self, key: &str) -> String {
         self.cfg.get_str(key).unwrap_or_default()
+    }
+
+    /// StarStrings has no HOTFIX release: HOTFIX is LIVE's game data with
+    /// client fixes, so it installs the LIVE build.
+    fn default_use_live_build(&self) -> bool {
+        self.name == "HOTFIX"
+    }
+
+    /// HOTFIX folders come and go with the hotfix, so a missing one is normal
+    /// and is skipped instead of being reported as a failure.
+    pub fn may_be_missing(&self) -> bool {
+        self.name == "HOTFIX"
     }
 
     fn default_tag(&self) -> String {
@@ -78,7 +92,7 @@ impl Env {
     }
     /// Install the LIVE build here even if this environment has its own.
     pub fn use_live_build(&self) -> bool {
-        self.name != "LIVE" && self.cfg.get_dword("use_live_build").unwrap_or(0) != 0
+        self.name != "LIVE" && self.cfg.get_dword("use_live_build").map_or(self.default_use_live_build(), |v| v != 0)
     }
 
     pub fn enabled(&self) -> bool {
@@ -214,5 +228,38 @@ pub fn migrate_legacy(root: &Config, live: &Env) {
         if let Some(v) = root.get_str(k) {
             live.cfg.set_str(k, &v);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An environment with nothing saved, so every setting is its default.
+    fn unsaved(name: &'static str) -> Env {
+        Env { name, cfg: Config::null() }
+    }
+
+    #[test]
+    fn hotfix_sits_between_live_and_ptu() {
+        assert_eq!(ENVS, ["LIVE", "HOTFIX", "PTU", "EPTU"]);
+    }
+
+    #[test]
+    fn only_live_is_enabled_by_default() {
+        let on: Vec<&str> = ENVS.into_iter().filter(|n| unsaved(n).enabled()).collect();
+        assert_eq!(on, ["LIVE"]);
+    }
+
+    #[test]
+    fn only_hotfix_uses_the_live_build_by_default() {
+        let forced: Vec<&str> = ENVS.into_iter().filter(|n| unsaved(n).use_live_build()).collect();
+        assert_eq!(forced, ["HOTFIX"]);
+    }
+
+    #[test]
+    fn only_a_missing_hotfix_folder_is_expected() {
+        let quiet: Vec<&str> = ENVS.into_iter().filter(|n| unsaved(n).may_be_missing()).collect();
+        assert_eq!(quiet, ["HOTFIX"]);
     }
 }
