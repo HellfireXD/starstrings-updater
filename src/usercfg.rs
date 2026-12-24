@@ -92,7 +92,8 @@ fn list_backups(live: &Path) -> Vec<std::path::PathBuf> {
     found.into_iter().map(|(_, p)| p).collect()
 }
 
-/// Where older backups are archived for an environment (`LIVE`, `PTU`, `EPTU`):
+/// Where older backups are archived for an environment (`LIVE`, `HOTFIX`,
+/// `PTU`, `EPTU`):
 /// `%APPDATA%\Code\User\StarStringsUpdater\<ENV>`.
 pub fn archive_dir(env: &str) -> Option<PathBuf> {
     std::env::var_os("APPDATA")
