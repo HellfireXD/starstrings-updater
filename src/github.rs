@@ -98,6 +98,8 @@ fn parse_release(item: &str) -> Release {
 /// Every release of the StarStrings repository, in one request. StarStrings
 /// keeps one release per build under a fixed tag (`latest` for LIVE,
 /// `latest-ptu` for PTU), so the tags found here say which builds exist.
+/// HOTFIX has no release of its own: it uses the LIVE one, because the game
+/// data is normally the same.
 /// (`/releases/latest` would only ever return LIVE: PTU is flagged as a
 /// pre-release.)
 pub fn fetch_releases(root: &Config) -> Result<Vec<Release>, String> {

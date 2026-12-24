@@ -1,7 +1,8 @@
 #![windows_subsystem = "windows"]
 //! StarStrings Updater: keeps the community StarStrings localization mod up to
-//! date for Star Citizen (LIVE / PTU / EPTU) and then launches the RSI
-//! Launcher. Settings live in the Windows registry under
+//! date for Star Citizen (LIVE / HOTFIX / PTU / EPTU) and then launches the
+//! RSI Launcher. HOTFIX uses the LIVE StarStrings release. Settings
+//! live in the Windows registry under
 //! `HKEY_CURRENT_USER\Software\StarStringsUpdater`. Hold Shift while starting
 //! to open the settings window (the `/settings` argument does the same).
 
