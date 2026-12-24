@@ -71,13 +71,19 @@ Settings are stored per Windows user, so an all-users install keeps each person'
 
 ## Settings window
 
-Hold **Shift** while starting the updater, or use the **StarStrings Updater Settings** Start Menu shortcut (it starts the exe with `/settings`), to open the settings window instead of running straight away. Changes are saved as you make them. For each of LIVE, HOTFIX, PTU and EPTU it shows the folder and what is installed, and offers:
+Hold **Shift** while starting the updater, or use the **StarStrings Updater Settings** Start Menu shortcut (it starts the exe with `/settings`), to open the settings window instead of running straight away. Nothing changes until you click **Save** or **Update & Launch**. For each of LIVE, HOTFIX, PTU and EPTU it shows the folder and what is installed, and offers:
 
 - **Browse...** to choose the folder yourself.
 - **Enable / Disable.** Disable turns the localization off for that environment: the installed files are renamed to `*.disabled` so the game uses its stock strings, and the updater skips it. Enable puts them back.
-- **Uninstall** deletes the files the updater installed (and any folders it leaves empty) and stops updating that environment. Your `USER.cfg` is never changed by this.
+- **Uninstall** deletes the files the updater installed (and any folders it leaves empty) and stops updating that environment. It asks first and then happens right away, without **Save**. Your `USER.cfg` is never changed by this.
 
-It also has the **Launch the RSI Launcher after updating** option (turn it off for update-only runs), the launcher's location (**Browse...** to pick `RSI Launcher.exe` if you installed it somewhere else, **Use default** to go back), the `USER.cfg` option, and how many `USER.cfg` backups to keep. **Update & Launch** runs the updater straight away.
+It also has the **Launch the RSI Launcher after updating** option (turn it off for update-only runs), the launcher's location (**Browse...** to pick `RSI Launcher.exe` if you installed it somewhere else, **Use default** to go back), the `USER.cfg` option, and how many `USER.cfg` backups to keep.
+
+The buttons at the bottom:
+
+- **Update & Launch** (**Update** when the launch option is off) saves your changes and runs the updater straight away.
+- **Save** saves your changes and keeps the window open. It is greyed out when there is nothing to save.
+- **Close** closes the window without saving.
 
 ## Settings (registry)
 

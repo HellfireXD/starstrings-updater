@@ -52,24 +52,22 @@ pub fn normalize(p: PathBuf, env: &str) -> PathBuf {
     p
 }
 
-/// Saved folder, else a sibling of another known environment, else a drive
-/// scan. A folder that is found is saved. Never prompts.
+/// Saved folder, else one that [`find`] finds, which is then saved. Never
+/// prompts.
 pub fn locate(env: &Env, all: &[Env]) -> Option<PathBuf> {
     if let Some(p) = env.path() {
         return Some(p);
     }
-    for other in all.iter().filter(|o| o.name != env.name) {
-        if let Some(parent) = other.path().and_then(|p| p.parent().map(Path::to_path_buf)) {
-            let c = parent.join(env.name);
-            if c.is_dir() {
-                env.set_path(&c);
-                return Some(c);
-            }
-        }
-    }
-    let p = scan_drives(env.name)?;
+    let known: Vec<PathBuf> = all.iter().filter_map(Env::path).collect();
+    let p = find(env.name, known.iter().map(PathBuf::as_path))?;
     env.set_path(&p);
     Some(p)
+}
+
+/// Look for the folder of `env` next to the known environment folders, then on
+/// every drive. Saves nothing.
+pub fn find<'a>(env: &str, known: impl Iterator<Item = &'a Path>) -> Option<PathBuf> {
+    known.filter_map(Path::parent).map(|dir| dir.join(env)).find(|c| c.is_dir()).or_else(|| scan_drives(env))
 }
 
 /// Native folder picker. Safe to call from any thread.
