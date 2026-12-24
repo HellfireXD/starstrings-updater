@@ -50,9 +50,9 @@ This project uses AI tools, and says so openly.
 
 ## What it does
 
-1. For each enabled environment (**LIVE** by default; **PTU** and **EPTU** are opt-in), finds the Star Citizen folder: saved setting, then sibling environment folders, then a scan of drives `C:` to `Z:`, then (for LIVE) a folder picker.
+1. For each enabled environment (**LIVE** by default; **HOTFIX**, **PTU** and **EPTU** are opt-in), finds the Star Citizen folder: saved setting, then sibling environment folders, then a scan of drives `C:` to `Z:`, then (for LIVE) a folder picker.
 2. Asks GitHub which StarStrings releases exist (one request) and shows which release each environment gets.
-3. For each environment where a new release is available, installs the matching build. StarStrings keeps one release per build under a fixed tag: `latest` (LIVE, `StarStrings-LIVE.zip`) and `latest-ptu` (PTU, `StarStrings-PTU.zip`); an EPTU build (`latest-eptu`, `StarStrings-EPTU.zip`) would be used too if StarStrings ever publishes one. Each environment uses the build with its own tag, unless that build is missing or more than a week older than the next lower environment's (so a LIVE hotfix a few days after a PTU build does not push PTU off its own file, but a PTU build left behind for weeks does). In those cases it uses the most recent build instead, and the summary says which one it used, for example "- LIVE build". An environment never takes a build from a higher one, so with no EPTU build, EPTU gets whichever of LIVE and PTU is newer. Each package is downloaded once per run, its SHA-256 is checked against the digest GitHub publishes, and `Data` is copied into each environment's folder.4. If you agree, creates or updates `USER.cfg` so it contains `g_language = english`. The updater asks the first time, with a **Remember this choice** checkbox. It only ever touches the `g_language` line: it appends `g_language = english` if there isn't one, or changes just that line if it's set to another language. The rest of an existing `USER.cfg` (your other settings, comments, line endings) is left byte-for-byte as it was, and the file is only written if something actually needs to change. A missing `USER.cfg` is created containing just that one line. Whenever it changes an existing `USER.cfg` it first saves the previous contents next to it as `user.backup-YYYYMMDD.cfg` (today's date). It compares with your most recent backup, however old, and only makes a new one if something other than the `g_language` line has changed since. Only the newest backup stays next to `USER.cfg`; older ones are moved to `%APPDATA%\Code\User\StarStringsUpdater\<ENV>` (`LIVE`, `PTU` or `EPTU`). In total only the newest 6 are kept (the one next to `USER.cfg` plus 5 archived) (change this in the settings window, 1 to 99), and the oldest are deleted, and checks the saved file afterwards (restoring the original if anything looks wrong).
+3. For each environment where a new release is available, installs the matching build. StarStrings keeps one release per build under a fixed tag: `latest` (LIVE, `StarStrings-LIVE.zip`) and `latest-ptu` (PTU, `StarStrings-PTU.zip`); an EPTU build (`latest-eptu`, `StarStrings-EPTU.zip`) would be used too if StarStrings ever publishes one. HOTFIX has no build of its own and uses the LIVE one (see [HOTFIX](#hotfix)). Each other environment uses the build with its own tag, unless that build is missing or more than a week older than the next lower environment's (so a LIVE hotfix a few days after a PTU build does not push PTU off its own file, but a PTU build left behind for weeks does). In those cases it uses the most recent build instead, and the summary says which one it used, for example "- LIVE build". An environment never takes a build from a higher one, so with no EPTU build, EPTU gets whichever of LIVE and PTU is newer. Each package is downloaded once per run, its SHA-256 is checked against the digest GitHub publishes, and `Data` is copied into each environment's folder.4. If you agree, creates or updates `USER.cfg` so it contains `g_language = english`. The updater asks the first time, with a **Remember this choice** checkbox. It only ever touches the `g_language` line: it appends `g_language = english` if there isn't one, or changes just that line if it's set to another language. The rest of an existing `USER.cfg` (your other settings, comments, line endings) is left byte-for-byte as it was, and the file is only written if something actually needs to change. A missing `USER.cfg` is created containing just that one line. Whenever it changes an existing `USER.cfg` it first saves the previous contents next to it as `user.backup-YYYYMMDD.cfg` (today's date). It compares with your most recent backup, however old, and only makes a new one if something other than the `g_language` line has changed since. Only the newest backup stays next to `USER.cfg`; older ones are moved to `%APPDATA%\Code\User\StarStringsUpdater\<ENV>` (`LIVE`, `HOTFIX`, `PTU` or `EPTU`). In total only the newest 6 are kept (the one next to `USER.cfg` plus 5 archived) (change this in the settings window, 1 to 99), and the oldest are deleted, and checks the saved file afterwards (restoring the original if anything looks wrong).
 5. Launches the RSI Launcher (can be turned off).
 
 If anything fails, it shows a short message and still launches the RSI Launcher. Problems it can recognise get a plain explanation: GitHub rate limit, no internet connection, or files locked by the game or launcher. A log of the last run is written to `%LOCALAPPDATA%\StarStringsUpdater\last-run.log`.
@@ -71,7 +71,7 @@ Settings are stored per Windows user, so an all-users install keeps each person'
 
 ## Settings window
 
-Hold **Shift** while starting the updater, or use the **StarStrings Updater Settings** Start Menu shortcut (it starts the exe with `/settings`), to open the settings window instead of running straight away. Changes are saved as you make them. For each of LIVE, PTU and EPTU it shows the folder and what is installed, and offers:
+Hold **Shift** while starting the updater, or use the **StarStrings Updater Settings** Start Menu shortcut (it starts the exe with `/settings`), to open the settings window instead of running straight away. Changes are saved as you make them. For each of LIVE, HOTFIX, PTU and EPTU it shows the folder and what is installed, and offers:
 
 - **Browse...** to choose the folder yourself.
 - **Enable / Disable.** Disable turns the localization off for that environment: the installed files are renamed to `*.disabled` so the game uses its stock strings, and the updater skips it. Enable puts them back.
@@ -94,11 +94,11 @@ Settings are stored in the Windows registry under `HKEY_CURRENT_USER\Software\St
 | `max_user_cfg_backups` | `6` | How many `user.backup-YYYYMMDD.cfg` files to keep per environment in total (the newest in the game folder, the rest archived), 1 to 99 (DWORD) |
 | `theme` | `auto` | `auto` (follow Windows), `light` or `dark` |
 
-Per-environment values live under `Environments\LIVE`, `Environments\PTU` and `Environments\EPTU`:
+Per-environment values live under `Environments\LIVE`, `Environments\HOTFIX`, `Environments\PTU` and `Environments\EPTU`:
 
 | Value | Default | Purpose |
 |---|---|---|
-| `enabled` | `1` for LIVE, `0` for PTU/EPTU | Update this environment (DWORD) |
+| `enabled` | `1` for LIVE, `0` for HOTFIX, PTU and EPTU | Update this environment (DWORD) |
 | `path` | *(auto-detected)* | The environment's folder |
 | `release_tag` | `latest` for LIVE, `latest-ptu` for PTU, `latest-eptu` for EPTU | The tag of the StarStrings release built for this environment |
 | `asset_name` | `StarStrings-LIVE.zip`, `StarStrings-PTU.zip`, `StarStrings-EPTU.zip` | The package inside that release |
@@ -107,11 +107,20 @@ Per-environment values live under `Environments\LIVE`, `Environments\PTU` and `E
 
 To reset everything, delete the registry key. To be asked about `USER.cfg` again, delete just the `manage_user_cfg` value. Settings from v0.1 (a single LIVE install) are migrated automatically.
 
-**PTU and EPTU:** these are optional. Which StarStrings build each environment gets:
+### HOTFIX
+
+HOTFIX is optional and off by default. It is the `HOTFIX` folder next to `LIVE`, which Star Citizen uses to ship fixes before they reach LIVE. StarStrings does not publish a separate HOTFIX release, so the updater installs the **LIVE** release there. This works because a hotfix normally changes the game client and not the game data, so the text is the same as in LIVE.
+
+If a HOTFIX build ever does contain different game text, some strings could be wrong or missing until StarStrings updates. If that bothers you, disable HOTFIX in the settings window to go back to the stock text.
+
+### PTU and EPTU
+
+These are optional. Which StarStrings build each environment gets:
 
 | Environment | Uses | Falls back to the most recent build when |
 |---|---|---|
 | LIVE | `latest` (`StarStrings-LIVE.zip`) | never (it is the lowest environment) |
+| HOTFIX | the LIVE build, `latest` (`StarStrings-LIVE.zip`) | never (it always uses the LIVE build) |
 | PTU | `latest-ptu` (`StarStrings-PTU.zip`, which StarStrings flags as a pre-release on GitHub) | the PTU build is missing, or is **more than 7 days older** than the LIVE build |
 | EPTU | `latest-eptu` (`StarStrings-EPTU.zip`) if StarStrings publishes one | there is no EPTU build (there is none at the moment), or it is more than 7 days older than the newer of the PTU and LIVE builds |
 
