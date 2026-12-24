@@ -308,6 +308,7 @@ pub const SW_SHOW: i32 = 5;
 pub const BS_AUTO3STATE: u32 = 6;
 pub const SS_ICON: u32 = 0x0003;
 pub const SS_NOPREFIX: u32 = 0x0080;
+pub const SS_PATHELLIPSIS: u32 = 0x8000;
 
 pub const MB_OK: u32 = 0;
 pub const MB_YESNO: u32 = 4;
