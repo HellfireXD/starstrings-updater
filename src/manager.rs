@@ -21,6 +21,13 @@ const ID_CHK_USERCFG: i32 = 201;
 const ID_EDIT_BACKUPS: i32 = 202;
 const ID_PATH_BASE: i32 = MUTED_ID_BASE + 10; // + env index (muted)
 
+// Layout, in 96-dpi units. Everything below the environment rows is placed
+// relative to them, so the window follows the number of environments.
+const WIN_W: i32 = 700;
+const ROWS_TOP: i32 = 76;
+const ROW_H: i32 = 62;
+const OPTIONS_H: i32 = 164; // everything below the rows
+
 static RUN_AFTER: AtomicBool = AtomicBool::new(false);
 
 fn item(hwnd: Hwnd, id: i32) -> Hwnd {
@@ -192,7 +199,8 @@ pub fn run() -> bool {
         detect::locate(e, &envs); // show folders that can be found automatically
     }
 
-    let hwnd = ui::create_window("StarStringsSettingsWindow", proc_, "StarStrings Updater - Settings", 600, 520, false);
+    let options = ROWS_TOP + ROW_H * ENVS.len() as i32; // top of the options below the rows
+    let hwnd = ui::create_window("StarStringsSettingsWindow", proc_, "StarStrings Updater - Settings", WIN_W, options + OPTIONS_H, false);
     if hwnd.is_null() {
         return false;
     }
@@ -201,18 +209,19 @@ pub fn run() -> bool {
     ctl(hwnd, "STATIC", "Changes are saved as you make them.", SS_NOPREFIX, 80, 42, 500, 18, MUTED_ID_BASE + 1, FONT_UI);
 
     for (i, name) in ENVS.iter().enumerate() {
-        let y = 82 + 92 * i as i32;
+        // Line 1: name and state. Line 2: folder, with the buttons on the right.
+        let y = ROWS_TOP + ROW_H * i as i32;
         ctl(hwnd, "STATIC", name, SS_NOPREFIX, 20, y, 60, 20, row_id(i, OFF_NAME), FONT_BOLD);
-        ctl(hwnd, "STATIC", "", SS_NOPREFIX, 84, y, 500, 20, row_id(i, OFF_STATE), FONT_UI);
-        ctl(hwnd, "STATIC", "", SS_NOPREFIX, 20, y + 24, 560, 18, ID_PATH_BASE + i as i32, FONT_UI);
-        ctl(hwnd, "BUTTON", "Browse...", WS_TABSTOP | BS_PUSHBUTTON, 20, y + 48, 96, 28, row_id(i, OFF_BROWSE), FONT_UI);
-        ctl(hwnd, "BUTTON", "", WS_TABSTOP | BS_PUSHBUTTON, 124, y + 48, 96, 28, row_id(i, OFF_TOGGLE), FONT_UI);
-        ctl(hwnd, "BUTTON", "Uninstall", WS_TABSTOP | BS_PUSHBUTTON, 228, y + 48, 96, 28, row_id(i, OFF_UNINSTALL), FONT_UI);
+        ctl(hwnd, "STATIC", "", SS_NOPREFIX, 84, y, 596, 20, row_id(i, OFF_STATE), FONT_UI);
+        ctl(hwnd, "STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS, 84, y + 27, 350, 18, ID_PATH_BASE + i as i32, FONT_UI);
+        ctl(hwnd, "BUTTON", "Browse...", WS_TABSTOP | BS_PUSHBUTTON, 440, y + 22, 76, 28, row_id(i, OFF_BROWSE), FONT_UI);
+        ctl(hwnd, "BUTTON", "", WS_TABSTOP | BS_PUSHBUTTON, 522, y + 22, 76, 28, row_id(i, OFF_TOGGLE), FONT_UI);
+        ctl(hwnd, "BUTTON", "Uninstall", WS_TABSTOP | BS_PUSHBUTTON, 604, y + 22, 76, 28, row_id(i, OFF_UNINSTALL), FONT_UI);
     }
 
-    let launch = ctl(hwnd, "BUTTON", "Launch the RSI Launcher after updating", WS_TABSTOP | BS_AUTOCHECKBOX, 20, 364, 560, 22, ID_CHK_LAUNCH, FONT_UI);
-    let usercfg = ctl(hwnd, "BUTTON", "Set g_language = english in USER.cfg (only that line is changed)", WS_TABSTOP | BS_AUTO3STATE, 20, 390, 560, 22, ID_CHK_USERCFG, FONT_UI);
-    ctl(hwnd, "STATIC", "A filled box on the USER.cfg option means \"ask me on the next update\".", SS_NOPREFIX, 40, 414, 540, 18, MUTED_ID_BASE + 2, FONT_UI);
+    let launch = ctl(hwnd, "BUTTON", "Launch the RSI Launcher after updating", WS_TABSTOP | BS_AUTOCHECKBOX, 20, options + 8, 660, 22, ID_CHK_LAUNCH, FONT_UI);
+    let usercfg = ctl(hwnd, "BUTTON", "Set g_language = english in USER.cfg (only that line is changed)", WS_TABSTOP | BS_AUTO3STATE, 20, options + 34, 660, 22, ID_CHK_USERCFG, FONT_UI);
+    ctl(hwnd, "STATIC", "A filled box on the USER.cfg option means \"ask me on the next update\".", SS_NOPREFIX, 40, options + 58, 640, 18, MUTED_ID_BASE + 2, FONT_UI);
     let launch_on = root.bool_or("launch_after_run", true);
     let usercfg_state = match root.get_dword("manage_user_cfg") {
         Some(0) => 0,
@@ -224,17 +233,17 @@ pub fn run() -> bool {
         SendMessageW(usercfg, BM_SETCHECK, usercfg_state, 0);
     }
 
-    ctl(hwnd, "STATIC", "USER.cfg backups to keep (older ones are archived):", SS_NOPREFIX, 20, 446, 400, 22, 11, FONT_UI);
+    ctl(hwnd, "STATIC", "USER.cfg backups to keep (older ones are archived):", SS_NOPREFIX, 20, options + 90, 400, 22, 11, FONT_UI);
     let edit = ctl(
         hwnd, "EDIT", &root.max_backups().to_string(),
-        WS_TABSTOP | WS_BORDER | ES_NUMBER | ES_CENTER | ES_AUTOHSCROLL, 430, 443, 52, 26, ID_EDIT_BACKUPS, FONT_UI,
+        WS_TABSTOP | WS_BORDER | ES_NUMBER | ES_CENTER | ES_AUTOHSCROLL, 430, options + 87, 52, 26, ID_EDIT_BACKUPS, FONT_UI,
     );
     unsafe {
         SendMessageW(edit, EM_LIMITTEXT, 2, 0);
     }
 
-    ctl(hwnd, "BUTTON", "Update && Launch", WS_TABSTOP | BS_DEFPUSHBUTTON, 320, 480, 150, 30, ID_OK as i32, FONT_UI);
-    ctl(hwnd, "BUTTON", "Close", WS_TABSTOP | BS_PUSHBUTTON, 480, 480, 100, 30, ID_CANCEL as i32, FONT_UI);
+    ctl(hwnd, "BUTTON", "Update && Launch", WS_TABSTOP | BS_DEFPUSHBUTTON, 420, options + 120, 150, 30, ID_OK as i32, FONT_UI);
+    ctl(hwnd, "BUTTON", "Close", WS_TABSTOP | BS_PUSHBUTTON, 580, options + 120, 100, 30, ID_CANCEL as i32, FONT_UI);
 
     refresh(hwnd);
     ui::run_window(hwnd);
