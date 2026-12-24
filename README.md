@@ -77,7 +77,7 @@ Hold **Shift** while starting the updater, or use the **StarStrings Updater Sett
 - **Enable / Disable.** Disable turns the localization off for that environment: the installed files are renamed to `*.disabled` so the game uses its stock strings, and the updater skips it. Enable puts them back.
 - **Uninstall** deletes the files the updater installed (and any folders it leaves empty) and stops updating that environment. Your `USER.cfg` is never changed by this.
 
-It also has the **Launch the RSI Launcher after updating** option (turn it off for update-only runs), the `USER.cfg` option, and how many `USER.cfg` backups to keep. **Update & Launch** runs the updater straight away.
+It also has the **Launch the RSI Launcher after updating** option (turn it off for update-only runs), the launcher's location (**Browse...** to pick `RSI Launcher.exe` if you installed it somewhere else, **Use default** to go back), the `USER.cfg` option, and how many `USER.cfg` backups to keep. **Update & Launch** runs the updater straight away.
 
 ## Settings (registry)
 
@@ -88,7 +88,7 @@ Settings are stored in the Windows registry under `HKEY_CURRENT_USER\Software\St
 | `repo_owner` | `MrKraken` | GitHub owner |
 | `repo_name` | `StarStrings` | GitHub repository |
 | `asset_name` | `StarStrings-LIVE.zip` | The LIVE package name (the default for the LIVE environment) |
-| `rsi_launcher_exe` | `C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe` | Launcher to start |
+| `rsi_launcher_exe` | `C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe` | Launcher to start. Set it here or with **Browse...** in the settings window |
 | `manage_user_cfg` | *(not set - you are asked)* | Manage `USER.cfg` (DWORD, `1` or `0`); written when you tick "Remember this choice" |
 | `launch_after_run` | `1` | Start the launcher when done (DWORD) |
 | `max_user_cfg_backups` | `6` | How many `user.backup-YYYYMMDD.cfg` files to keep per environment in total (the newest in the game folder, the rest archived), 1 to 99 (DWORD) |
